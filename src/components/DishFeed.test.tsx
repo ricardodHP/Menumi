@@ -1,14 +1,65 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Dish, RestaurantInfo } from "@/data/restaurant";
 import DishFeed from "./DishFeed";
 
 const trackEventMock = vi.hoisted(() => vi.fn());
+const trackDishImpressionOnceMock = vi.hoisted(() => vi.fn());
 const addItemMock = vi.hoisted(() => vi.fn());
 const toggleLikeMock = vi.hoisted(() => vi.fn());
 
+class MockIntersectionObserver implements IntersectionObserver {
+  readonly targets: Element[] = [];
+  readonly root: Element | Document | null;
+  readonly rootMargin: string;
+  readonly thresholds: ReadonlyArray<number>;
+
+  constructor(
+    private readonly callback: IntersectionObserverCallback,
+    readonly options?: IntersectionObserverInit,
+  ) {
+    this.root = options?.root ?? null;
+    this.rootMargin = options?.rootMargin ?? "0px";
+    const threshold = options?.threshold ?? 0;
+    this.thresholds = Array.isArray(threshold) ? threshold : [threshold];
+    intersectionObservers.push(this);
+  }
+
+  observe(target: Element) {
+    this.targets.push(target);
+  }
+
+  disconnect() {}
+
+  unobserve(target: Element) {
+    const index = this.targets.indexOf(target);
+    if (index >= 0) this.targets.splice(index, 1);
+  }
+
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+
+  trigger(target: Element, intersectionRatio: number) {
+    const rect = target.getBoundingClientRect();
+    const entry = {
+      target,
+      isIntersecting: intersectionRatio > 0,
+      intersectionRatio,
+      boundingClientRect: rect,
+      intersectionRect: rect,
+      rootBounds: null,
+      time: 0,
+    } satisfies IntersectionObserverEntry;
+    this.callback([entry], this as unknown as IntersectionObserver);
+  }
+}
+
+const intersectionObservers: MockIntersectionObserver[] = [];
+
 vi.mock("@/lib/analytics", () => ({
   trackEvent: trackEventMock,
+  trackDishImpressionOnce: trackDishImpressionOnceMock,
 }));
 
 vi.mock("@/contexts/CartContext", () => ({
@@ -57,9 +108,17 @@ const restaurant = {
 describe("DishFeed analytics boundary", () => {
   beforeEach(() => {
     trackEventMock.mockReset();
+    trackDishImpressionOnceMock.mockReset();
     addItemMock.mockReset();
     toggleLikeMock.mockReset();
     HTMLElement.prototype.scrollIntoView = vi.fn();
+    intersectionObservers.length = 0;
+    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it("does not track dish views or cart additions in preview", () => {
@@ -131,6 +190,75 @@ describe("DishFeed analytics boundary", () => {
       categoryId: "category-1",
       isPreview: false,
     });
+  });
+
+  it("tracks another social-feed dish after its details stay at least half visible for three seconds", () => {
+    vi.useFakeTimers();
+    render(
+      <DishFeed
+        dishes={[dish, { ...dish, id: "dish-2", name: "Tacos" }]}
+        startIndex={0}
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const target = document.querySelector<HTMLElement>('[data-dish-exposure="dish-2"]');
+    const observer = intersectionObservers[0];
+    expect(target).not.toBeNull();
+    expect(observer.targets).toContain(target);
+    observer.trigger(target!, 0.5);
+
+    vi.advanceTimersByTime(2999);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    expect(trackDishImpressionOnceMock).toHaveBeenCalledWith({
+      restaurantId: "restaurant-1",
+      dishId: "dish-2",
+      categoryId: "category-1",
+      isPreview: false,
+    });
+    expect(trackEventMock).not.toHaveBeenCalledWith(expect.objectContaining({
+      eventType: "dish_view",
+      dishId: "dish-2",
+    }));
+  });
+
+  it("resets the three-second exposure timer when the dish details leave the threshold", () => {
+    vi.useFakeTimers();
+    render(
+      <DishFeed
+        dishes={[dish, { ...dish, id: "dish-2", name: "Tacos" }]}
+        startIndex={0}
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const target = document.querySelector<HTMLElement>('[data-dish-exposure="dish-2"]')!;
+    const observer = intersectionObservers[0];
+    observer.trigger(target, 0.5);
+    vi.advanceTimersByTime(1500);
+    observer.trigger(target, 0.49);
+    vi.advanceTimersByTime(3000);
+
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+  });
+
+  it("does not create exposure tracking outside the Social layout", () => {
+    render(
+      <DishFeed
+        dishes={[dish]}
+        startIndex={0}
+        restaurant={restaurant}
+        onClose={vi.fn()}
+        presentation="gallery"
+      />,
+    );
+
+    expect(intersectionObservers).toHaveLength(0);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
   });
 
   it("keeps the shared detail actions in Carta clásica without inventing a photo", () => {

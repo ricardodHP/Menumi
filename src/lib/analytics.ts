@@ -1,13 +1,15 @@
 import { supabase } from "@/integrations/supabase/client";
 
-export type EventType = "menu_view" | "dish_view" | "selection_add" | "category_view" | "whatsapp_clicked";
+export type EventType = "menu_view" | "dish_view" | "dish_impression" | "selection_add" | "category_view" | "whatsapp_clicked";
 
 const ANALYTICS_SESSION_KEY = "menumi_analytics_session:v1";
 const MENU_VIEW_KEY_PREFIX = "menumi_menu_view:v1:";
+const DISH_IMPRESSION_KEY_PREFIX = "menumi_dish_impression:v1:";
 const LEGACY_ANALYTICS_SESSION_KEY = "culinary_feed_analytics_session:v1";
 const LEGACY_MENU_VIEW_KEY_PREFIX = "culinary_feed_menu_view:v1:";
 let fallbackSessionId: string | null = null;
 const fallbackMenuViews = new Set<string>();
+const fallbackDishImpressions = new Set<string>();
 
 function createSessionId(): string {
   const cryptoApi = globalThis.crypto;
@@ -102,6 +104,34 @@ export function trackMenuViewOnce(params: { restaurantId: string; isPreview: boo
   void trackEvent({
     restaurantId: params.restaurantId,
     eventType: "menu_view",
+    isPreview: false,
+  });
+}
+
+/** Record one qualified dish exposure per restaurant/dish in this browser tab. */
+export function trackDishImpressionOnce(params: {
+  restaurantId: string;
+  dishId: string;
+  categoryId?: string;
+  isPreview: boolean;
+}): void {
+  if (params.isPreview) return;
+
+  const impressionKey = `${params.restaurantId}:${params.dishId}`;
+  const storageKey = `${DISH_IMPRESSION_KEY_PREFIX}${impressionKey}`;
+  try {
+    if (sessionStorage.getItem(storageKey)) return;
+    sessionStorage.setItem(storageKey, "1");
+  } catch {
+    if (fallbackDishImpressions.has(impressionKey)) return;
+    fallbackDishImpressions.add(impressionKey);
+  }
+
+  void trackEvent({
+    restaurantId: params.restaurantId,
+    eventType: "dish_impression",
+    dishId: params.dishId,
+    categoryId: params.categoryId,
     isPreview: false,
   });
 }

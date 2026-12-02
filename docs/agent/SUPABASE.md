@@ -43,6 +43,8 @@ TASK004: los tipos se regeneraron desde el proyecto remoto enlazado mediante la 
 
 TASK005: `20260924235900_task005_reliable_analytics.sql` figura aplicada local y remotamente según `supabase migration list --linked` (2026-09-24 23:59 UTC). `src/integrations/supabase/types.ts` se sincronizó con el esquema remoto después de esa migración e incluye `menu_view`, `dish_view`, `selection_add`, `whatsapp_clicked` y `dish_events.session_id`. El historial local no contiene migraciones posteriores a esa sincronización; la regeneración de tipos no está pendiente.
 
+La migración `20261005200337_add_dish_impression_event.sql` agrega `dish_impression` y permite su inserción anónima bajo las mismas restricciones de restaurante publicado, platillo activo, tenant y categoría visible que `dish_view`. La migración remota queda pendiente para aplicación manual. El CLI local no pudo validar ni regenerar tipos porque el socket de Docker no fue accesible; el tipo generado se sincronizó de forma puntual y debe regenerarse desde el esquema después de aplicar la migración.
+
 ## Entidades activas principales
 
 ### profiles
@@ -199,6 +201,7 @@ Eventos:
 
 - menu_view;
 - dish_view;
+- dish_impression;
 - selection_add;
 - view;
 - cart_add;
@@ -216,7 +219,7 @@ Incluye:
 
 Owner/admin leen según RLS.
 
-Los eventos nuevos requieren `session_id`, restaurante publicado y forma coherente de IDs. `dish_view` y `selection_add` validan platillo activo y pertenencia tenant; `category_view` valida categoría visible y pertenencia tenant. Las filas históricas `view` y `cart_add` se conservan sin reinterpretarse; la política rechaza nuevos inserts con esos tipos.
+Los eventos nuevos requieren `session_id`, restaurante publicado y forma coherente de IDs. `dish_view`, `dish_impression` y `selection_add` validan platillo activo y pertenencia tenant; `category_view` valida categoría visible y pertenencia tenant. Las filas históricas `view` y `cart_add` se conservan sin reinterpretarse; la política rechaza nuevos inserts con esos tipos.
 
 Consulta `ANALYTICS.md`.
 

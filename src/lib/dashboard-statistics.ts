@@ -5,6 +5,7 @@ export interface DashboardEvent {
   event_type:
     | "menu_view"
     | "dish_view"
+    | "dish_impression"
     | "selection_add"
     | "whatsapp_clicked"
     | "category_view"
@@ -21,9 +22,11 @@ export interface DashboardPeriod {
   until: string;
 }
 
-export const MIN_DISH_VIEW_SESSIONS_FOR_INSIGHT = 10;
-export const MIN_OPPORTUNITY_RATE_GAP_PERCENT = 10;
-export const MAX_DISH_OPPORTUNITIES = 3;
+export const MIN_MENU_VISITS_FOR_VISIBILITY_INSIGHT = 10;
+export const MIN_REFERENCE_DISH_IMPRESSION_SESSIONS = 5;
+export const MIN_VISIBILITY_GAP_SESSIONS = 3;
+export const MIN_VISIBILITY_GAP_RATIO = 0.25;
+export const MAX_DISH_VISIBILITY_OPPORTUNITIES = 3;
 export const TOP_DISH_RANKING_LIMIT = 5;
 
 export interface DishPerformance {
@@ -36,17 +39,16 @@ export interface DishPerformance {
   addRate: number | null;
 }
 
-export type DishOpportunityKind = "many_views_few_adds" | "high_add_rate";
-
-export interface DishOpportunity {
+export interface DishVisibilityCandidate {
   dishId: string;
-  kind: DishOpportunityKind;
-  views: number;
-  adds: number;
-  addRate: number;
-  viewingSessions: number;
-  viewingSessionsWithAdd: number;
-  rateDifference: number;
+  categoryId: string | null;
+  isFeatured: boolean;
+  exposureSessions: number;
+}
+
+export interface DishVisibilityOpportunity extends DishVisibilityCandidate {
+  categoryMedianExposureSessions: number;
+  exposureGapSessions: number;
 }
 
 export function getDashboardPeriod(range: DashboardRange, now = new Date()) {
@@ -86,6 +88,7 @@ export function aggregateDashboardEvents(
   const selectionSessions = new Set<string>();
   const dishViewCounts = new Map<string, number>();
   const dishViewSessions = new Map<string, Set<string>>();
+  const dishImpressionSessions = new Map<string, Set<string>>();
   const dishSelectionSessions = new Map<string, Set<string>>();
   const dishSelectionCounts = new Map<string, number>();
   const categoryCounts = new Map<string, number>();
@@ -119,6 +122,11 @@ export function aggregateDashboardEvents(
           dishViewSessions.set(event.dish_id, sessions);
         }
       }
+    }
+    if (event.event_type === "dish_impression" && event.dish_id && event.session_id) {
+      const sessions = dishImpressionSessions.get(event.dish_id) ?? new Set<string>();
+      sessions.add(event.session_id);
+      dishImpressionSessions.set(event.dish_id, sessions);
     }
     if (event.event_type === "whatsapp_clicked") whatsappClicks++;
     if (event.event_type === "category_view" && event.category_id) {
@@ -164,6 +172,10 @@ export function aggregateDashboardEvents(
     selectionRate: menuSessions.size ? (selectionSessions.size / menuSessions.size) * 100 : 0,
     whatsappClicks,
     dishPerformance,
+    dishExposureSessions: [...dishImpressionSessions.entries()]
+      .filter(([dishId]) => !activeDishIds || activeDishIds.has(dishId))
+      .map(([dishId, sessions]) => ({ dishId, count: sessions.size }))
+      .sort((a, b) => a.dishId.localeCompare(b.dishId)),
     viewedDishes: dishPerformance
       .filter(({ views }) => views > 0)
       .map(({ dishId, views, addRate }) => ({ dishId, count: views, addRate }))
@@ -189,55 +201,66 @@ export function getTopDishRankings(
     .slice(0, Math.max(0, limit));
 }
 
-export function analyzeDishOpportunities(
-  dishes: DishPerformance[],
-  maxItems = MAX_DISH_OPPORTUNITIES,
+export function analyzeDishVisibilityOpportunities(
+  dishes: DishVisibilityCandidate[],
+  menuVisits: number,
+  maxItems = MAX_DISH_VISIBILITY_OPPORTUNITIES,
 ) {
-  const eligible = dishes.filter(
-    (dish) => dish.viewingSessions >= MIN_DISH_VIEW_SESSIONS_FOR_INSIGHT && dish.addRate !== null,
-  );
-  if (eligible.length < 2 || maxItems <= 0) {
-    return { eligibleDishCount: eligible.length, opportunities: [] as DishOpportunity[] };
+  if (menuVisits < MIN_MENU_VISITS_FOR_VISIBILITY_INSIGHT || maxItems <= 0) {
+    return {
+      eligibleDishCount: 0,
+      opportunities: [] as DishVisibilityOpportunity[],
+      reason: "insufficient_traffic" as const,
+    };
   }
 
-  const rates = eligible.map(({ addRate }) => addRate!).sort((a, b) => a - b);
-  const middle = Math.floor(rates.length / 2);
-  const medianRate = rates.length % 2 ? rates[middle] : (rates[middle - 1] + rates[middle]) / 2;
-  const materialRateGap = Math.max(
-    MIN_OPPORTUNITY_RATE_GAP_PERCENT,
-    medianRate * 0.25,
+  const dishesByCategory = new Map<string, DishVisibilityCandidate[]>();
+  for (const dish of dishes) {
+    const key = dish.categoryId ?? "uncategorized";
+    const group = dishesByCategory.get(key) ?? [];
+    group.push(dish);
+    dishesByCategory.set(key, group);
+  }
+
+  const opportunities: DishVisibilityOpportunity[] = [];
+  let eligibleDishCount = 0;
+
+  for (const categoryDishes of dishesByCategory.values()) {
+    const referenceDishes = categoryDishes.filter(
+      (dish) => dish.exposureSessions >= MIN_REFERENCE_DISH_IMPRESSION_SESSIONS,
+    );
+    if (referenceDishes.length < 2) continue;
+    eligibleDishCount += referenceDishes.length;
+
+    const exposures = referenceDishes.map((dish) => dish.exposureSessions).sort((a, b) => a - b);
+    const middle = Math.floor(exposures.length / 2);
+    const median = exposures.length % 2
+      ? exposures[middle]
+      : (exposures[middle - 1] + exposures[middle]) / 2;
+    const materialGap = Math.max(MIN_VISIBILITY_GAP_SESSIONS, median * MIN_VISIBILITY_GAP_RATIO);
+
+    for (const dish of categoryDishes) {
+      const exposureGapSessions = median - dish.exposureSessions;
+      if (exposureGapSessions < materialGap) continue;
+      opportunities.push({
+        ...dish,
+        categoryMedianExposureSessions: median,
+        exposureGapSessions,
+      });
+    }
+  }
+
+  opportunities.sort(
+    (a, b) => b.exposureGapSessions - a.exposureGapSessions || a.dishId.localeCompare(b.dishId),
   );
 
-  const opportunities = eligible.flatMap((dish): DishOpportunity[] => {
-    const rateDifference = Number((dish.addRate! - medianRate).toFixed(6));
-    if (rateDifference <= -materialRateGap) {
-      return [{
-        dishId: dish.dishId,
-        kind: "many_views_few_adds",
-        views: dish.views,
-        adds: dish.adds,
-        addRate: dish.addRate!,
-        viewingSessions: dish.viewingSessions,
-        viewingSessionsWithAdd: dish.viewingSessionsWithAdd,
-        rateDifference,
-      }];
-    }
-    if (rateDifference >= materialRateGap) {
-      return [{
-        dishId: dish.dishId,
-        kind: "high_add_rate",
-        views: dish.views,
-        adds: dish.adds,
-        addRate: dish.addRate!,
-        viewingSessions: dish.viewingSessions,
-        viewingSessionsWithAdd: dish.viewingSessionsWithAdd,
-        rateDifference,
-      }];
-    }
-    return [];
-  })
-    .sort((a, b) => Math.abs(b.rateDifference) - Math.abs(a.rateDifference) || a.dishId.localeCompare(b.dishId))
-    .slice(0, Math.min(MAX_DISH_OPPORTUNITIES, maxItems));
-
-  return { eligibleDishCount: eligible.length, opportunities };
+  return {
+    eligibleDishCount,
+    opportunities: opportunities.slice(0, Math.min(MAX_DISH_VISIBILITY_OPPORTUNITIES, maxItems)),
+    reason: eligibleDishCount === 0
+      ? "insufficient_comparison_data" as const
+      : opportunities.length === 0
+        ? "no_clear_difference" as const
+        : "opportunities_found" as const,
+  };
 }

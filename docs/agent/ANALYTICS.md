@@ -16,6 +16,7 @@ Eventos canónicos de captura:
 
 - `menu_view`;
 - `dish_view`;
+- `dish_impression`;
 - `selection_add`;
 - `category_view`;
 - `whatsapp_clicked`.
@@ -32,7 +33,7 @@ El UUID vive en `sessionStorage`: se comparte en SPA navigation y refresh del ta
 
 ## Exclusión de preview
 
-El menú abierto con `/r/:slug?preview=1` es una vista de inspección para el owner/admin y no registra `menu_view`, `dish_view`, `selection_add`, `category_view` ni `whatsapp_clicked`. La utilidad central también rechaza tracking marcado como preview. La interacción visual y el carrito pueden seguir funcionando, pero no deben inflar las métricas del menú publicado.
+El menú abierto con `/r/:slug?preview=1` es una vista de inspección para el owner/admin y no registra `menu_view`, `dish_view`, `dish_impression`, `selection_add`, `category_view` ni `whatsapp_clicked`. La utilidad central también rechaza tracking marcado como preview. La interacción visual y el carrito pueden seguir funcionando, pero no deben inflar las métricas del menú publicado.
 
 El menú publicado sin `preview=1` emite únicamente los eventos definidos abajo.
 
@@ -42,6 +43,7 @@ El menú publicado sin `preview=1` emite únicamente los eventos definidos abajo
 |---|---|
 | `menu_view` | Una sesión anónima abrió el menú del restaurante. |
 | `dish_view` | El cliente abrió intencionalmente el detalle de un platillo. |
+| `dish_impression` | En el diseño Social, el bloque con nombre, descripción y precio permaneció al menos 50% visible durante 3 segundos. |
 | `selection_add` | El cliente agregó intencionalmente un platillo a “Mi pedido”. |
 | `whatsapp_clicked` | El cliente activó intencionalmente el CTA de WhatsApp. |
 
@@ -64,6 +66,14 @@ No equivale a:
 - sesión única;
 - lectura completa;
 - compra.
+
+### dish_impression
+
+Se registra únicamente en el feed vertical del diseño Social. El bloque de nombre, descripción y precio de un platillo debe permanecer con al menos 50% de su área visible durante 3 segundos continuos dentro del contenedor desplazable del feed. El evento se deduplica por platillo y restaurante durante la sesión de la pestaña.
+
+No se registra en Carta clásica ni Galería, donde abrir un platillo muestra un solo elemento y no existe una lista vertical de platillos. Tampoco cuenta la vista previa.
+
+Describe exposición visual cualificada; no demuestra que la persona leyó el contenido, tuvo intención de pedirlo ni hizo un pedido.
 
 ### selection_add
 
@@ -119,6 +129,7 @@ Derivadas de `dish_events`:
 
 - visitas al menú;
 - vistas intencionales de platillos;
+- exposiciones cualificadas de platillos en el diseño Social;
 - agregados intencionales a “Mi pedido”;
 - tasa de agregado por sesiones;
 - clicks intencionales en WhatsApp, cuando está habilitado;
@@ -136,16 +147,11 @@ El dashboard muestra Top 5 para “Platillos más vistos”, “Más agregados a
 
 Estos rankings ordenan actividad registrada dentro del período y no comparan ventas.
 
-## Oportunidades por platillo
+## Oportunidades de visibilidad
 
-`Oportunidades` compara únicamente platillos del catálogo activo actual, con por lo menos `MIN_DISH_VIEW_SESSIONS_FOR_INSIGHT = 10` sesiones únicas de vista en el período seleccionado. Se requieren al menos dos platillos elegibles para comparar.
+`Oportunidades de visibilidad` sustituye las recomendaciones basadas en agregados. Requiere al menos 10 sesiones de apertura del menú en el período y compara platillos activos dentro de la misma categoría. Una categoría necesita al menos dos platillos de referencia con 5 o más sesiones de exposición. Se sugiere un platillo cuando sus sesiones de exposición quedan por debajo de la mediana de referencia por al menos el mayor entre 3 sesiones y 25% de esa mediana. Se muestran hasta tres oportunidades.
 
-La referencia es la mediana de la tasa por platillo de los elegibles. Una señal se presenta solo cuando la distancia a esa mediana es de al menos el mayor entre 10 puntos porcentuales y 25% de la mediana:
-
-- debajo de la referencia: “Muchas vistas, pocos agregados”;
-- encima de la referencia: “Alta tasa de agregado”.
-
-Las señales se ordenan por magnitud de diferencia y por ID como desempate determinista, con un máximo de tres. Si la muestra es menor o no hay diferencias claras, el dashboard comunica ese estado sin crear una recomendación. Las oportunidades solo usan eventos dentro del tenant y período actuales, incluyen compatibilidad histórica `view`/`cart_add`, describen interacciones y no atribuyen causas.
+Las sugerencias editoriales pueden recomendar destacar el platillo o revisar su posición en la categoría. No afirman por qué recibió poca exposición y no cambian el menú automáticamente. La sección virtual `Populares` continúa ordenándose por calificación o likes según la configuración del restaurante; no se puede reubicar un platillo manualmente allí.
 
 ## Atribución de origen
 
@@ -153,7 +159,7 @@ Los eventos actuales no capturan de manera consistente si la visita llegó desde
 
 ## Integridad del tracking
 
-RLS permite inserts anónimos solo para un restaurante publicado y para las formas permitidas de `menu_view`, `dish_view`, `selection_add`, `category_view` y `whatsapp_clicked`. Rechaza nuevos inserts `view`/`cart_add`; las filas históricas siguen intactas. También valida pertenencia de platillos y categorías al restaurante, platillos activos y categorías visibles. Los eventos no son antifraude; un cliente puede fabricar IDs de sesión y eventos válidos.
+RLS permite inserts anónimos solo para un restaurante publicado y para las formas permitidas de `menu_view`, `dish_view`, `dish_impression`, `selection_add`, `category_view` y `whatsapp_clicked`. Rechaza nuevos inserts `view`/`cart_add`; las filas históricas siguen intactas. También valida pertenencia de platillos y categorías al restaurante, platillos activos y categorías visibles. Los eventos no son antifraude; un cliente puede fabricar IDs de sesión y eventos válidos.
 
 `dish_events.session_id` es nullable para mantener compatibilidad con eventos históricos y eventos existentes que no se asocian a sesión.
 
@@ -193,6 +199,8 @@ Si una tarea toca integridad de analytics, reforzar en backend antes que confiar
 ## Dish view tracking
 
 `DishFeed` registra el platillo que se abrió desde el menú. No cuenta tarjetas renderizadas ni cada platillo que aparece al hacer scroll como vista intencional.
+
+El evento separado `dish_impression` observa el bloque de nombre/descripción/precio al deslizar por el feed Social; no modifica la semántica de `dish_view`.
 
 ## Category tracking actual
 

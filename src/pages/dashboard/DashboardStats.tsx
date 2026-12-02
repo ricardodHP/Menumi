@@ -7,12 +7,12 @@ import { Button } from "@/components/ui/button";
 import { BarChart3, Eye, MessageCircle, ShoppingBag, Target } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import {
-  analyzeDishOpportunities,
+  analyzeDishVisibilityOpportunities,
   aggregateDashboardEvents,
   fetchAllDashboardEventPages,
   getTopDishRankings,
   getDashboardPeriod,
-  MIN_DISH_VIEW_SESSIONS_FOR_INSIGHT,
+  type DishVisibilityOpportunity,
   TOP_DISH_RANKING_LIMIT,
   type DashboardEvent,
   type DashboardRange,
@@ -21,6 +21,8 @@ import {
 interface DishMeta {
   id: string;
   name: string;
+  category_id: string | null;
+  is_featured: boolean;
 }
 
 interface CategoryMeta {
@@ -76,7 +78,7 @@ export default function DashboardStats() {
             if (queryError) throw queryError;
             return (data ?? []) as DashboardEvent[];
           }),
-          supabase.from("dishes").select("id, name").eq("restaurant_id", restaurantId).eq("is_active", true),
+          supabase.from("dishes").select("id, name, category_id, is_featured").eq("restaurant_id", restaurantId).eq("is_active", true),
           supabase.from("categories").select("id, name, emoji").eq("restaurant_id", restaurantId),
         ]);
 
@@ -106,14 +108,26 @@ export default function DashboardStats() {
     () => aggregateDashboardEvents(events, restaurant?.id ?? "", period, new Set(dishes.map((dish) => dish.id))),
     [events, restaurant?.id, period, dishes],
   );
-  const opportunities = useMemo(
-    () => analyzeDishOpportunities(stats.dishPerformance),
-    [stats.dishPerformance],
-  );
   const dishById = useMemo(() => new Map(dishes.map((dish) => [dish.id, dish])), [dishes]);
   const categoryById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
     [categories],
+  );
+  const exposureSessionsByDish = useMemo(
+    () => new Map(stats.dishExposureSessions.map(({ dishId, count }) => [dishId, count])),
+    [stats.dishExposureSessions],
+  );
+  const opportunities = useMemo(
+    () => analyzeDishVisibilityOpportunities(
+      dishes.map((dish) => ({
+        dishId: dish.id,
+        categoryId: dish.category_id,
+        isFeatured: dish.is_featured,
+        exposureSessions: exposureSessionsByDish.get(dish.id) ?? 0,
+      })),
+      stats.menuVisits,
+    ),
+    [dishes, exposureSessionsByDish, stats.menuVisits],
   );
 
   if (loadingR) {
@@ -198,15 +212,15 @@ export default function DashboardStats() {
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <StatCard icon={<Eye className="h-4 w-4" />} label="Visitas al menú" value={stats.menuVisits} />
-            <StatCard icon={<Eye className="h-4 w-4" />} label="Vistas a platillos" value={stats.dishViews} />
+            <StatCard icon={<Eye className="h-4 w-4" />} label="Detalles abiertos" value={stats.dishViews} />
             <StatCard
               icon={<ShoppingBag className="h-4 w-4" />}
-              label="Agregados a Mi pedido"
+              label="Toques en Agregar"
               value={stats.selectionAdds}
             />
             <StatCard
               icon={<BarChart3 className="h-4 w-4" />}
-              label="Tasa de agregado"
+              label="Tasa de uso de Agregar"
               value={stats.selectionRate}
               suffix="%"
             />
@@ -219,11 +233,6 @@ export default function DashboardStats() {
             )}
           </div>
 
-          <PeriodSummaryCard
-            opportunities={visibleOpportunities}
-            eligibleDishCount={opportunities.eligibleDishCount}
-          />
-
           {stats.activityEventCount === 0 && (
             <p role="status" className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
               Aún no hay actividad suficiente para mostrar estadísticas en {rangeLabel[range].toLowerCase()}.
@@ -233,14 +242,15 @@ export default function DashboardStats() {
           <OpportunitiesCard
             opportunities={visibleOpportunities}
             eligibleDishCount={opportunities.eligibleDishCount}
+            reason={opportunities.reason}
             periodLabel={rangeLabel[range].toLowerCase()}
           />
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <ListCard
-              title="Platillos más vistos"
+              title="Detalles más abiertos"
               icon={<Eye className="h-4 w-4" />}
-              empty="Sin vistas en este período"
+              empty="Sin aperturas de detalle en este período"
               items={viewedDishes.map(({ dish, views, adds, viewingSessions, viewingSessionsWithAdd, addRate }) => ({
                 name: dish!.name,
                 value: `${views} vistas · ${adds} agregados`,
@@ -349,91 +359,37 @@ function ListCard({
   );
 }
 
-function PeriodSummaryCard({
-  opportunities,
-  eligibleDishCount,
-}: {
-  opportunities: {
-    kind: "many_views_few_adds" | "high_add_rate";
-    addRate: number;
-    viewingSessions: number;
-    viewingSessionsWithAdd: number;
-    dish: DishMeta | undefined;
-  }[];
-  eligibleDishCount: number;
-}) {
-  const standout = opportunities.find(
-    (opportunity) => opportunity.kind === "high_add_rate" && opportunity.dish,
-  );
-  const needsAttention = opportunities.find(
-    (opportunity) => opportunity.kind === "many_views_few_adds" && opportunity.dish,
-  );
-
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-semibold">Resumen del período</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2 pt-0 text-sm">
-        {standout?.dish && (
-          <p>
-            <span className="font-semibold">{standout.dish.name}</span> destacó entre los platillos comparables: {standout.viewingSessionsWithAdd} de {standout.viewingSessions} sesiones que lo vieron también registraron un agregado a Mi pedido ({Math.round(standout.addRate)}%).
-          </p>
-        )}
-        {needsAttention?.dish && (
-          <p>
-            <span className="font-semibold">{needsAttention.dish.name}</span> tuvo una tasa de agregado menor que otros platillos comparables: solo {needsAttention.viewingSessionsWithAdd} de {needsAttention.viewingSessions} sesiones que lo vieron también registraron un agregado a Mi pedido ({Math.round(needsAttention.addRate)}%).
-          </p>
-        )}
-        {!standout && !needsAttention && (
-          <p className="text-muted-foreground">
-            {eligibleDishCount < 2
-              ? "Aún faltan datos para comparar platillos. Se necesitan al menos dos con 10 o más sesiones de vista."
-              : "No se detectaron diferencias suficientemente claras entre los platillos comparables en este período."}
-          </p>
-        )}
-        <p className="text-xs text-muted-foreground">
-          Se comparan platillos con al menos 10 sesiones de vista. Los agregados no representan ventas confirmadas.
-        </p>
-      </CardContent>
-    </Card>
-  );
-}
-
 function OpportunitiesCard({
   opportunities,
   eligibleDishCount,
+  reason,
   periodLabel,
 }: {
-  opportunities: {
-    dishId: string;
-    kind: "many_views_few_adds" | "high_add_rate";
-    views: number;
-    adds: number;
-    addRate: number;
-    viewingSessions: number;
-    viewingSessionsWithAdd: number;
-    dish: DishMeta | undefined;
-  }[];
+  opportunities: (DishVisibilityOpportunity & { dish: DishMeta | undefined })[];
   eligibleDishCount: number;
+  reason: "insufficient_traffic" | "insufficient_comparison_data" | "no_clear_difference" | "opportunities_found";
   periodLabel: string;
 }) {
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-          <Target className="h-4 w-4" /> Oportunidades
+          <Target className="h-4 w-4" /> Oportunidades de visibilidad
         </CardTitle>
         <p className="text-xs text-muted-foreground">
-          Comparación relativa entre platillos con al menos {MIN_DISH_VIEW_SESSIONS_FOR_INSIGHT} sesiones únicas de vista en {periodLabel}.
+          Platillos con menos exposición que opciones comparables de su categoría en {periodLabel}.
         </p>
       </CardHeader>
       <CardContent className="pt-0">
         {opportunities.length === 0 ? (
           <p className="py-2 text-sm text-muted-foreground">
-            {eligibleDishCount < 2
-              ? "Aún no hay suficientes datos para comparar: se requieren al menos dos platillos con la muestra mínima."
-              : "No aparecen diferencias claras entre platillos en este período."}
+            {reason === "insufficient_traffic"
+              ? "Aún faltan aperturas del menú para generar sugerencias confiables. Se requieren al menos 10 sesiones en este período."
+              : reason === "insufficient_comparison_data"
+                ? "Aún falta exposición suficiente para comparar dos o más platillos dentro de una misma categoría."
+                : eligibleDishCount === 0
+                  ? "No hay datos suficientes para comparar platillos en este período."
+                  : "No aparecen diferencias claras de exposición entre platillos comparables en este período."}
           </p>
         ) : (
           <ol className="space-y-2">
@@ -443,21 +399,21 @@ function OpportunitiesCard({
                   <div className="min-w-0">
                     <p className="break-words text-sm font-semibold">{opportunity.dish!.name}</p>
                     <p className="text-sm text-muted-foreground">
-                      {opportunity.kind === "many_views_few_adds"
-                        ? "Muchas vistas, pocos agregados"
-                        : "Alta tasa de agregado"}
+                      Baja exposición: {opportunity.exposureSessions} sesiones frente a una mediana de {opportunity.categoryMedianExposureSessions} en su categoría.
                     </p>
                   </div>
-                  <p className="text-xs tabular-nums text-muted-foreground sm:text-right">
-                    {opportunity.views} vistas · {opportunity.adds} agregados · {opportunity.viewingSessionsWithAdd}/{opportunity.viewingSessions} sesiones vieron y agregaron · {Math.round(opportunity.addRate)}% tasa
-                  </p>
                 </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {opportunity.isFeatured
+                    ? "Prueba subirlo dentro de su categoría."
+                    : "Prueba destacarlo o subirlo dentro de su categoría."}
+                </p>
               </li>
             ))}
           </ol>
         )}
         <p className="mt-3 text-xs text-muted-foreground">
-          La tasa del embudo usa sesiones únicas con vista y agregado del mismo platillo ÷ sesiones únicas con vista. Describe interacción; no explica sus causas.
+          Cuenta una exposición cuando el nombre, la descripción y el precio están al menos 50% visibles durante 3 segundos en el diseño Red social. Es una señal de pantalla, no confirma lectura ni pedidos.
         </p>
       </CardContent>
     </Card>

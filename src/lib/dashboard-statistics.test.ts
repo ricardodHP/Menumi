@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  analyzeDishOpportunities,
+  analyzeDishVisibilityOpportunities,
   aggregateDashboardEvents,
   fetchAllDashboardEventPages,
   getTopDishRankings,
   getDashboardPeriod,
-  MIN_DISH_VIEW_SESSIONS_FOR_INSIGHT,
+  MIN_MENU_VISITS_FOR_VISIBILITY_INSIGHT,
+  MIN_REFERENCE_DISH_IMPRESSION_SESSIONS,
   type DashboardEvent,
-  type DishPerformance,
+  type DishVisibilityCandidate,
 } from "@/lib/dashboard-statistics";
 
 const event = (
@@ -73,6 +74,18 @@ describe("dashboard statistics", () => {
       viewingSessionsWithAdd: 0,
       addRate: null,
     }]);
+  });
+
+  it("counts dish exposures once per anonymous session and excludes foreign or inactive catalog entries", () => {
+    const result = aggregateDashboardEvents([
+      event("dish_impression", "session-1", { dish_id: "dish-a" }),
+      event("dish_impression", "session-1", { dish_id: "dish-a" }),
+      event("dish_impression", "session-2", { dish_id: "dish-a" }),
+      event("dish_impression", "foreign-session", { dish_id: "dish-b", restaurant_id: "restaurant-b" }),
+      event("dish_impression", null, { dish_id: "dish-c" }),
+    ], "restaurant-a", undefined, new Set(["dish-a", "dish-c"]));
+
+    expect(result.dishExposureSessions).toEqual([{ dishId: "dish-a", count: 2 }]);
   });
 
   it("computes selection rate from unique sessions rather than raw event counts", () => {
@@ -200,94 +213,81 @@ describe("dashboard statistics", () => {
     ]);
   });
 
-  it("uses only sessions with both view and add for the funnel rate and suppresses a false opportunity", () => {
-    const events: DashboardEvent[] = [];
-    for (let index = 0; index < 10; index++) {
-      events.push(event("dish_view", `shared-${index}`, { dish_id: "dish-a" }));
-      events.push(event("dish_view", `other-${index}`, { dish_id: "dish-b" }));
-    }
-    for (let index = 0; index < 5; index++) {
-      events.push(event("selection_add", `shared-${index}`, { dish_id: "dish-a" }));
-      events.push(event("selection_add", `other-${index}`, { dish_id: "dish-b" }));
-    }
-    for (let index = 0; index < 10; index++) {
-      events.push(event("selection_add", `without-view-${index}`, { dish_id: "dish-a" }));
-    }
+  it("requires enough menu traffic before generating visibility recommendations", () => {
+    expect(MIN_MENU_VISITS_FOR_VISIBILITY_INSIGHT).toBe(10);
+    const dishes: DishVisibilityCandidate[] = [
+      { dishId: "dish-a", categoryId: "category-a", isFeatured: false, exposureSessions: 20 },
+      { dishId: "dish-b", categoryId: "category-a", isFeatured: false, exposureSessions: 12 },
+      { dishId: "dish-low", categoryId: "category-a", isFeatured: false, exposureSessions: 0 },
+    ];
 
-    const stats = aggregateDashboardEvents(events, "restaurant-a");
-    const dish = stats.dishPerformance.find(({ dishId }) => dishId === "dish-a")!;
-
-    expect(dish).toMatchObject({
-      views: 10,
-      viewingSessions: 10,
-      adds: 15,
-      addingSessions: 15,
-      viewingSessionsWithAdd: 5,
-      addRate: 50,
-    });
-    expect(dish.addRate).toBeLessThanOrEqual(100);
-    expect(analyzeDishOpportunities(stats.dishPerformance).opportunities).toEqual([]);
-  });
-
-  it("does not generate opportunities from low samples or a single eligible dish", () => {
-    expect(MIN_DISH_VIEW_SESSIONS_FOR_INSIGHT).toBe(10);
-    const events = Array.from({ length: 9 }, (_, index) =>
-      event("dish_view", `session-${index}`, { dish_id: "dish-a" }),
-    );
-    events.push(event("selection_add", "session-0", { dish_id: "dish-a" }));
-    events.push(event("dish_view", "single-session", { dish_id: "one-view-one-add" }));
-    events.push(event("selection_add", "single-session", { dish_id: "one-view-one-add" }));
-    const oneEligible = Array.from({ length: 10 }, (_, index) =>
-      event("dish_view", `eligible-${index}`, { dish_id: "dish-b" }),
-    );
-
-    const lowSample = aggregateDashboardEvents(events, "restaurant-a");
-    const singleEligible = aggregateDashboardEvents(oneEligible, "restaurant-a");
-
-    expect(analyzeDishOpportunities(lowSample.dishPerformance)).toEqual({
+    expect(analyzeDishVisibilityOpportunities(dishes, 9)).toMatchObject({
       eligibleDishCount: 0,
       opportunities: [],
-    });
-    expect(analyzeDishOpportunities(singleEligible.dishPerformance)).toEqual({
-      eligibleDishCount: 1,
-      opportunities: [],
+      reason: "insufficient_traffic",
     });
   });
 
-  it("identifies relative low-add and high-add patterns only after minimum samples", () => {
-    const events: DashboardEvent[] = [];
-    for (let index = 0; index < 20; index++) {
-      events.push(event("dish_view", `session-${index}`, { dish_id: "dish-low" }));
-      events.push(event("dish_view", `session-${index}`, { dish_id: "dish-high" }));
-    }
-    events.push(event("selection_add", "session-0", { dish_id: "dish-low" }));
-    for (let index = 0; index < 10; index++) {
-      events.push(event("selection_add", `session-${index}`, { dish_id: "dish-high" }));
-    }
+  it("flags materially lower exposure relative to active dishes in the same category", () => {
+    expect(MIN_REFERENCE_DISH_IMPRESSION_SESSIONS).toBe(5);
+    const dishes: DishVisibilityCandidate[] = [
+      { dishId: "dish-a", categoryId: "category-a", isFeatured: false, exposureSessions: 20 },
+      { dishId: "dish-b", categoryId: "category-a", isFeatured: true, exposureSessions: 12 },
+      { dishId: "dish-low", categoryId: "category-a", isFeatured: false, exposureSessions: 2 },
+      { dishId: "dish-other-category", categoryId: "category-b", isFeatured: false, exposureSessions: 0 },
+    ];
 
-    const stats = aggregateDashboardEvents(events, "restaurant-a");
-    const result = analyzeDishOpportunities(stats.dishPerformance);
+    const result = analyzeDishVisibilityOpportunities(dishes, 30);
 
+    expect(result.reason).toBe("opportunities_found");
     expect(result.eligibleDishCount).toBe(2);
-    expect(result.opportunities.map(({ dishId, kind }) => ({ dishId, kind }))).toEqual([
-      { dishId: "dish-high", kind: "high_add_rate" },
-      { dishId: "dish-low", kind: "many_views_few_adds" },
+    expect(result.opportunities).toEqual([
+      {
+        dishId: "dish-low",
+        categoryId: "category-a",
+        isFeatured: false,
+        exposureSessions: 2,
+        categoryMedianExposureSessions: 16,
+        exposureGapSessions: 14,
+      },
+      {
+        dishId: "dish-b",
+        categoryId: "category-a",
+        isFeatured: true,
+        exposureSessions: 12,
+        categoryMedianExposureSessions: 16,
+        exposureGapSessions: 4,
+      },
     ]);
   });
 
-  it("caps visible opportunities at three", () => {
-    const rates = [0, 0, 50, 100, 100];
-    const dishes: DishPerformance[] = rates.map((rate, index) => ({
-      dishId: `dish-${index}`,
-      views: 10,
-      viewingSessions: 10,
-      adds: rate,
-      addingSessions: rate,
-      viewingSessionsWithAdd: rate,
-      addRate: rate,
-    }));
+  it("does not compare dishes across categories or invent an opportunity without reference dishes", () => {
+    const dishes: DishVisibilityCandidate[] = [
+      { dishId: "popular-a", categoryId: "category-a", isFeatured: false, exposureSessions: 20 },
+      { dishId: "popular-b", categoryId: "category-b", isFeatured: false, exposureSessions: 18 },
+      { dishId: "new-low", categoryId: "category-c", isFeatured: false, exposureSessions: 0 },
+    ];
 
-    expect(analyzeDishOpportunities(dishes).opportunities).toHaveLength(3);
+    expect(analyzeDishVisibilityOpportunities(dishes, 25)).toMatchObject({
+      eligibleDishCount: 0,
+      opportunities: [],
+      reason: "insufficient_comparison_data",
+    });
+  });
+
+  it("caps visibility suggestions at three", () => {
+    const dishes: DishVisibilityCandidate[] = [
+      { dishId: "reference-a", categoryId: "category-a", isFeatured: true, exposureSessions: 20 },
+      { dishId: "reference-b", categoryId: "category-a", isFeatured: true, exposureSessions: 18 },
+      ...Array.from({ length: 5 }, (_, index) => ({
+        dishId: `low-${index}`,
+        categoryId: "category-a",
+        isFeatured: false,
+        exposureSessions: 0,
+      })),
+    ];
+
+    expect(analyzeDishVisibilityOpportunities(dishes, 40).opportunities).toHaveLength(3);
   });
 
   it("limits dish rankings to five and excludes hidden or orphan dish events", () => {

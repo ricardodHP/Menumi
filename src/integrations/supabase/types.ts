@@ -845,6 +845,7 @@ export type Database = {
         | "whatsapp_clicked"
         | "menu_view"
         | "dish_view"
+        | "dish_impression"
         | "selection_add"
       order_status:
         | "pending"
@@ -999,6 +1000,7 @@ export const Constants = {
         "whatsapp_clicked",
         "menu_view",
         "dish_view",
+        "dish_impression",
         "selection_add",
       ],
       order_status: ["pending", "preparing", "ready", "delivered", "cancelled"],

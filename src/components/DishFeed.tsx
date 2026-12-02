@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Heart, Star, Plus, Check, X, MessageCircle, Share2 } from "lucide-react";
-import type { Dish, MenuLayout, RestaurantInfo } from "@/data/restaurant";
+import type { Dish, RestaurantInfo } from "@/data/restaurant";
+import type { MenuLayout } from "@/lib/menu-layout";
 import { useCart } from "@/contexts/CartContext";
 import { useLikes } from "@/contexts/LikesContext";
-import { trackEvent } from "@/lib/analytics";
+import { trackDishImpressionOnce, trackEvent } from "@/lib/analytics";
 import ReviewsModal from "@/components/ReviewsModal";
 import { toast } from "sonner";
 import { formatCurrency } from "@/lib/currency";
@@ -104,6 +105,52 @@ const DishFeed = ({
       });
     }
   }, [startIndex, dishes, restaurant.id, isPreview]);
+
+  useEffect(() => {
+    if (presentation !== "social" || isPreview) return;
+
+    const root = scrollRef.current;
+    if (!root || typeof IntersectionObserver === "undefined") return;
+
+    const timers = new Map<string, number>();
+    const trackedInFeed = new Set<string>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const dishId = (entry.target as HTMLElement).dataset.dishExposure;
+        if (!dishId) continue;
+
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+          if (trackedInFeed.has(dishId) || timers.has(dishId)) continue;
+          const timer = window.setTimeout(() => {
+            timers.delete(dishId);
+            trackedInFeed.add(dishId);
+            const dish = dishes.find((item) => item.id === dishId);
+            if (!dish) return;
+            trackDishImpressionOnce({
+              restaurantId: restaurant.id,
+              dishId: dish.id,
+              categoryId: dish.category || undefined,
+              isPreview,
+            });
+          }, 3000);
+          timers.set(dishId, timer);
+        } else {
+          const timer = timers.get(dishId);
+          if (timer !== undefined) {
+            window.clearTimeout(timer);
+            timers.delete(dishId);
+          }
+        }
+      }
+    }, { root, threshold: [0, 0.5] });
+
+    root.querySelectorAll<HTMLElement>("[data-dish-exposure]").forEach((element) => observer.observe(element));
+
+    return () => {
+      observer.disconnect();
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [dishes, isPreview, presentation, restaurant.id]);
 
   return (
     <div className="fixed inset-0 z-50 bg-background" data-menu-presentation={presentation}>
@@ -254,27 +301,29 @@ const DishFeed = ({
               </p>
             </div>
 
-            {/* Name + description */}
-            <div className="px-4 pb-1">
-              <p className="text-sm text-foreground">
-                <span className="font-semibold">{dish.name}</span>{" "}
-                {dish.description}
-              </p>
-            </div>
+            <div data-dish-exposure={dish.id}>
+              {/* Name + description */}
+              <div className="px-4 pb-1">
+                <p className="text-sm text-foreground">
+                  <span className="font-semibold">{dish.name}</span>{" "}
+                  {dish.description}
+                </p>
+              </div>
 
-            {/* Price + tags */}
-            <div className="px-4 pb-3 flex items-center gap-2 flex-wrap">
-              <span className="text-base font-bold text-primary">
-                {presentation === "social" ? `$${dish.price} MXN` : formatCurrency(dish.price)}
-              </span>
-              {dish.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="text-[10px] font-medium bg-secondary text-secondary-foreground px-2 py-0.5 rounded-full"
-                >
-                  {tag}
+              {/* Price + tags */}
+              <div className="px-4 pb-3 flex items-center gap-2 flex-wrap">
+                <span className="text-base font-bold text-primary">
+                  {presentation === "social" ? `$${dish.price} MXN` : formatCurrency(dish.price)}
                 </span>
-              ))}
+                {dish.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="text-[10px] font-medium bg-secondary text-secondary-foreground px-2 py-0.5 rounded-full"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
         ))}

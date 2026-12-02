@@ -8,7 +8,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-import { getAnonymousSessionId, trackEvent, trackMenuViewOnce } from "./analytics";
+import { getAnonymousSessionId, trackDishImpressionOnce, trackEvent, trackMenuViewOnce } from "./analytics";
 
 describe("public menu analytics", () => {
   beforeEach(() => {
@@ -80,8 +80,47 @@ describe("public menu analytics", () => {
     expect(insertMock).not.toHaveBeenCalled();
   });
 
+  it("records one dish impression per restaurant and dish in this browser tab", async () => {
+    trackDishImpressionOnce({
+      restaurantId: "restaurant-a",
+      dishId: "dish-a",
+      categoryId: "category-a",
+      isPreview: false,
+    });
+    trackDishImpressionOnce({
+      restaurantId: "restaurant-a",
+      dishId: "dish-a",
+      categoryId: "category-a",
+      isPreview: false,
+    });
+    trackDishImpressionOnce({
+      restaurantId: "restaurant-b",
+      dishId: "dish-a",
+      categoryId: "category-b",
+      isPreview: false,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(insertMock).toHaveBeenCalledTimes(2);
+    expect(insertMock.mock.calls.map(([event]) => event)).toEqual([
+      expect.objectContaining({
+        restaurant_id: "restaurant-a",
+        dish_id: "dish-a",
+        category_id: "category-a",
+        event_type: "dish_impression",
+      }),
+      expect.objectContaining({
+        restaurant_id: "restaurant-b",
+        dish_id: "dish-a",
+        category_id: "category-b",
+        event_type: "dish_impression",
+      }),
+    ]);
+  });
+
   it("suppresses every event centrally in preview mode", async () => {
     await trackEvent({ restaurantId: "restaurant-a", eventType: "selection_add", isPreview: true });
+    trackDishImpressionOnce({ restaurantId: "restaurant-a", dishId: "dish-a", isPreview: true });
     trackMenuViewOnce({ restaurantId: "restaurant-a", isPreview: true });
 
     expect(insertMock).not.toHaveBeenCalled();
