@@ -324,7 +324,11 @@ const DishFeed = ({
                   }}
                   disabled={dish.isAvailable === false}
                   aria-label={dish.isAvailable === false ? "Agotado" : undefined}
-                  className="flex items-center gap-1.5 bg-primary text-primary-foreground text-xs font-semibold px-3 py-1.5 rounded-full hover:opacity-90 transition-opacity active:scale-95"
+                  className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full transition-opacity ${
+                    dish.isAvailable === false
+                      ? "bg-muted text-muted-foreground border border-border cursor-not-allowed opacity-80"
+                      : "bg-primary text-primary-foreground hover:opacity-90 active:scale-95"
+                  }`}
                 >
                   {dish.isAvailable === false ? (
                     "Agotado"

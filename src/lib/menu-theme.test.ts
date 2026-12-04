@@ -25,4 +25,21 @@ describe("getMenuThemeStyles", () => {
       "--border": "222 16% 28%",
     });
   });
+
+  it("applies conservative dark-mode contrast adjustments per cuisine template without affecting light mode", () => {
+    expect(getMenuThemeStyles("light", "japanese")).toEqual({});
+    expect(getMenuThemeStyles("dark", "japanese")).toMatchObject({
+      "--accent": "220 22% 72%",
+      "--primary": "350 74% 58%",
+      "--ring": "350 74% 58%",
+    });
+    expect(getMenuThemeStyles("dark", "italian")).toMatchObject({
+      "--accent": "140 42% 52%",
+      "--primary": "0 72% 58%",
+    });
+    expect(getMenuThemeStyles("dark", "chinese")).toMatchObject({
+      "--primary": "0 78% 58%",
+    });
+    expect(getMenuThemeStyles("dark", "generic")).not.toHaveProperty("--accent");
+  });
 });

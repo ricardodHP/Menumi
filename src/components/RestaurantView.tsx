@@ -87,7 +87,7 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
   const menuTheme = normalizeMenuTheme(restaurant.menuTheme);
   const rootStyle: CSSProperties = {
     ...(tpl.vars as CSSProperties),
-    ...(getMenuThemeStyles(menuTheme) as CSSProperties),
+    ...(getMenuThemeStyles(menuTheme, restaurant.cuisineTemplate) as CSSProperties),
     fontFamily: tpl.fontFamily,
   };
 
@@ -190,62 +190,67 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
   return (
     <div className="min-h-screen bg-background" style={rootStyle} data-menu-theme={menuTheme}>
       <div className="mx-auto min-h-screen max-w-6xl bg-background" data-menu-layout={restaurant.menuLayout}>
-      {/* Top bar */}
-      <div className="sticky top-0 z-20 bg-background border-b border-border px-4 py-2.5 flex items-center justify-between">
-        <h2 className="text-base font-bold text-foreground">
-          {tpl.emoji} {restaurant.username}
-        </h2>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => {
-              setSearchOpen(!searchOpen);
-              setSearchQuery("");
-            }}
-            className="text-foreground"
-            aria-label="Buscar"
-          >
-            <Search className="w-5 h-5" />
-          </button>
-          {!isPreview && (
+      {/* Top bar + optional search */}
+      <div
+        className="sticky z-20 bg-background"
+        style={{ top: "var(--menu-sticky-offset, 0px)" }}
+      >
+        <div className="border-b border-border px-4 py-2.5 flex items-center justify-between">
+          <h2 className="text-base font-bold text-foreground">
+            {tpl.emoji} {restaurant.username}
+          </h2>
+          <div className="flex items-center gap-3">
             <button
-              onClick={() => setRestaurantReviewsOpen(true)}
-              className="flex items-center gap-1 text-accent hover:opacity-80 transition-opacity"
-              aria-label="Ver reseñas del restaurante"
+              onClick={() => {
+                setSearchOpen(!searchOpen);
+                setSearchQuery("");
+              }}
+              className="text-foreground"
+              aria-label="Buscar"
             >
-              {restaurant.showRating && avgRating ? (
-                <>
-                  <Star className="w-4 h-4 fill-accent" />
-                  <span className="text-sm font-semibold text-foreground">{avgRating}</span>
-                </>
-              ) : (
-                <>
-                  <MessageSquare className="w-4 h-4" />
-                  <span className="text-sm font-semibold text-foreground">Reseñas</span>
-                </>
-              )}
+              <Search className="w-5 h-5" />
             </button>
-          )}
+            {!isPreview && (
+              <button
+                onClick={() => setRestaurantReviewsOpen(true)}
+                className="flex items-center gap-1 text-accent hover:opacity-80 transition-opacity"
+                aria-label="Ver reseñas del restaurante"
+              >
+                {restaurant.showRating && avgRating ? (
+                  <>
+                    <Star className="w-4 h-4 fill-accent" />
+                    <span className="text-sm font-semibold text-foreground">{avgRating}</span>
+                  </>
+                ) : (
+                  <>
+                    <MessageSquare className="w-4 h-4" />
+                    <span className="text-sm font-semibold text-foreground">Reseñas</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
 
-      {searchOpen && (
-        <div className="sticky top-[45px] z-20 bg-background border-b border-border px-4 py-2 flex items-center gap-2">
-          <Search className="w-4 h-4 text-muted-foreground shrink-0" />
-          <input
-            autoFocus
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar en todos los platillos..."
-            className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
-          />
-          {searchQuery && (
-            <button onClick={() => setSearchQuery("")} className="text-muted-foreground">
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      )}
+        {searchOpen && (
+          <div className="border-b border-border px-4 py-2 flex items-center gap-2">
+            <Search className="w-4 h-4 text-muted-foreground shrink-0" />
+            <input
+              autoFocus
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar en todos los platillos..."
+              className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
+            />
+            {searchQuery && (
+              <button onClick={() => setSearchQuery("")} className="text-muted-foreground">
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
 
       <ProfileHeader
         restaurant={restaurant}

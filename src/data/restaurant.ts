@@ -55,4 +55,5 @@ export interface RestaurantInfo {
   showByRating: boolean;
   showRating: boolean;
   allowReviews?: boolean;
+  status?: "draft" | "published" | string;
 }

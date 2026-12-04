@@ -1,3 +1,5 @@
+import type { RestaurantInfo } from "@/data/restaurant";
+
 export type MenuTheme = "light" | "dark";
 
 export const MENU_THEMES: ReadonlyArray<{
@@ -35,10 +37,40 @@ const DARK_THEME_VARS: Record<string, string> = {
   "--shadow-elevated": "0 8px 30px -8px hsl(0 0% 0% / 0.55)",
 };
 
+/**
+ * Conservative dark-mode adjustments per cuisine template to preserve each
+ * template's hue identity while meeting WCAG AA contrast on dark surfaces.
+ */
+const DARK_TEMPLATE_CONTRAST_OVERRIDES: Partial<
+  Record<RestaurantInfo["cuisineTemplate"], Record<string, string>>
+> = {
+  japanese: {
+    "--accent": "220 22% 72%",
+    "--primary": "350 74% 58%",
+    "--ring": "350 74% 58%",
+  },
+  italian: {
+    "--accent": "140 42% 52%",
+    "--primary": "0 72% 58%",
+    "--ring": "0 72% 58%",
+  },
+  chinese: {
+    "--primary": "0 78% 58%",
+    "--ring": "0 78% 58%",
+  },
+};
+
 export function normalizeMenuTheme(value: unknown): MenuTheme {
   return value === "dark" ? "dark" : "light";
 }
 
-export function getMenuThemeStyles(theme: MenuTheme): Record<string, string> {
-  return theme === "dark" ? DARK_THEME_VARS : {};
+export function getMenuThemeStyles(
+  theme: MenuTheme,
+  cuisineTemplate?: RestaurantInfo["cuisineTemplate"],
+): Record<string, string> {
+  if (theme !== "dark") return {};
+  return {
+    ...DARK_THEME_VARS,
+    ...(cuisineTemplate ? DARK_TEMPLATE_CONTRAST_OVERRIDES[cuisineTemplate] : undefined),
+  };
 }

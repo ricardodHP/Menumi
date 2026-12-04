@@ -105,7 +105,11 @@ const ProfileHeader = ({ restaurant, variant = "social" }: ProfileHeaderProps) =
                 <p role="status">🕒 No se pudieron cargar los horarios.</p>
               ) : restaurant.businessHours ? (
                 <div className="flex flex-wrap items-center gap-x-2">
-                  <p>🕒 {businessHoursSummary?.text}</p>
+                  {businessHoursSummary?.showDetails ? (
+                    <span aria-hidden="true">🕒</span>
+                  ) : (
+                    <p>🕒 {businessHoursSummary?.text}</p>
+                  )}
                   <button
                     type="button"
                     className="font-medium text-primary underline-offset-4 hover:underline"

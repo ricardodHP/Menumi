@@ -85,9 +85,29 @@ describe("RestaurantPublic preview boundary", () => {
     );
 
     expect(useRestaurantDataMock).toHaveBeenCalledWith("dragon-dorado", { preview: true });
-    expect(screen.getByText(/vista previa/i)).toBeInTheDocument();
+    expect(screen.getByText(/vista previa: este menú aún es borrador y no está publicado\./i)).toBeInTheDocument();
     expect(screen.getByText("Menú de Dragón Dorado")).toBeInTheDocument();
     expect(trackMenuViewOnceMock).toHaveBeenCalledWith({ restaurantId: "restaurant-1", isPreview: true });
+  });
+
+  it("explains that a published restaurant is being previewed without recording analytics", () => {
+    useRestaurantDataMock.mockReturnValue({
+      ...emptyMenu,
+      restaurant: { ...restaurant, status: "published" },
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/r/dragon-dorado?preview=1"]}>
+        <Routes>
+          <Route path="/r/:slug" element={<RestaurantPublic />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByText(/vista previa de tu menú publicado \(no registra estadísticas\)\./i),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/no está publicado/i)).not.toBeInTheDocument();
   });
 
   it("uses the published boundary for the regular public URL", () => {

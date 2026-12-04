@@ -356,6 +356,8 @@ describe("DishFeed analytics boundary", () => {
 
     const addButton = screen.getByRole("button", { name: "Agotado" });
     expect(addButton).toBeDisabled();
+    expect(addButton).toHaveClass("bg-muted", "text-muted-foreground", "cursor-not-allowed");
+    expect(addButton).not.toHaveClass("bg-primary");
     fireEvent.click(addButton);
     expect(addItemMock).not.toHaveBeenCalled();
     expect(trackEventMock).not.toHaveBeenCalledWith(expect.objectContaining({ eventType: "selection_add" }));

@@ -143,6 +143,7 @@ export function useRestaurantData(
         showByRating: r.show_by_rating,
         showRating: r.show_rating,
         allowReviews: r.allow_reviews,
+        status: r.status,
       };
 
       setState({ loading: false, notFound: false, restaurant, categories, dishes });

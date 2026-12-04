@@ -70,4 +70,22 @@ describe("ProfileHeader public MVP profile", () => {
     expect(screen.getByText("18:00–02:00")).toBeInTheDocument();
     expect(screen.getByText("Mar")).toBeInTheDocument();
   });
+
+  it("does not duplicate 'Ver horarios' when days have varying schedules", () => {
+    render(<ProfileHeader restaurant={{
+      ...restaurant,
+      businessHours: [
+        { dayOfWeek: 1, isClosed: false, intervals: [{ openTime: "12:00", closeTime: "21:00" }] },
+        { dayOfWeek: 2, isClosed: false, intervals: [{ openTime: "13:00", closeTime: "22:00" }] },
+        ...[3, 4, 5, 6, 7].map((day) => ({
+          dayOfWeek: day as 3 | 4 | 5 | 6 | 7,
+          isClosed: true,
+          intervals: [],
+        })),
+      ],
+    }} />);
+
+    expect(screen.getAllByText(/Ver horarios/i)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Ver horarios" })).toBeInTheDocument();
+  });
 });
