@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { Heart, Star, Plus, Check, X, MessageCircle, Share2 } from "lucide-react";
 import type { Dish, RestaurantInfo } from "@/data/restaurant";
 import type { MenuLayout } from "@/lib/menu-layout";
@@ -21,6 +21,8 @@ interface DishFeedProps {
   presentation?: MenuLayout;
 }
 
+let nextDishFeedHistoryToken = 0;
+
 const DishFeed = ({
   dishes,
   startIndex,
@@ -32,15 +34,39 @@ const DishFeed = ({
   presentation = "social",
 }: DishFeedProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const { addItem, items } = useCart();
   const { toggleLike, isLiked } = useLikes();
   const [heartAnimation, setHeartAnimation] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
   const lastTapRef = useRef<Record<string, number>>({});
   const trackedRef = useRef<Set<string>>(new Set());
+  const trackedImpressionsRef = useRef<Set<string>>(new Set());
   const [reviewsForDish, setReviewsForDish] = useState<Dish | null>(null);
 
+  const dishesRef = useRef(dishes);
+  dishesRef.current = dishes;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   const singleTapTimerRef = useRef<Record<string, ReturnType<typeof setTimeout> | null>>({});
+  const heartAnimationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dishIdsKey = useMemo(() => dishes.map((item) => item.id).join(","), [dishes]);
+  const isExposurePaused = Boolean(lightboxImage || reviewsForDish);
+
+  useEffect(() => {
+    const singleTapTimers = singleTapTimerRef.current;
+    return () => {
+      if (heartAnimationTimerRef.current) {
+        clearTimeout(heartAnimationTimerRef.current);
+        heartAnimationTimerRef.current = null;
+      }
+      Object.values(singleTapTimers).forEach((timer) => {
+        if (timer) clearTimeout(timer);
+      });
+    };
+  }, []);
 
   const handleImageTap = useCallback((dish: Dish) => {
     const now = Date.now();
@@ -48,8 +74,14 @@ const DishFeed = ({
     if (now - last < 300) {
       // Double tap → like
       if (!isPreview && !isLiked(dish.id)) toggleLike(dish.id);
+      if (heartAnimationTimerRef.current) {
+        clearTimeout(heartAnimationTimerRef.current);
+      }
       setHeartAnimation(dish.id);
-      setTimeout(() => setHeartAnimation(null), 800);
+      heartAnimationTimerRef.current = setTimeout(() => {
+        setHeartAnimation(null);
+        heartAnimationTimerRef.current = null;
+      }, 800);
       lastTapRef.current[dish.id] = 0;
       const t = singleTapTimerRef.current[dish.id];
       if (t) {
@@ -59,6 +91,8 @@ const DishFeed = ({
     } else {
       lastTapRef.current[dish.id] = now;
       // Delay single-tap action so double-tap can cancel it
+      const existingTimer = singleTapTimerRef.current[dish.id];
+      if (existingTimer) clearTimeout(existingTimer);
       singleTapTimerRef.current[dish.id] = setTimeout(() => {
         setLightboxImage({ src: dish.image, alt: dish.name });
         singleTapTimerRef.current[dish.id] = null;
@@ -66,29 +100,38 @@ const DishFeed = ({
     }
   }, [isLiked, isPreview, toggleLike]);
 
-  useEffect(() => {
-    if (scrollRef.current) {
-      const el = scrollRef.current.children[startIndex] as HTMLElement;
-      if (el) el.scrollIntoView({ behavior: "instant" });
+  useLayoutEffect(() => {
+    const targetCard = listRef.current?.children[startIndex] as HTMLElement | undefined;
+    if (targetCard) {
+      targetCard.scrollIntoView({ behavior: "instant" as ScrollBehavior, block: "start" });
     }
   }, [startIndex]);
 
   useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     // Push a history entry so the browser back button closes the feed
-    // instead of navigating away from the menu.
-    window.history.pushState({ dishFeed: true }, "");
-    const handlePop = () => onClose();
+    // instead of navigating away from the menu, while preserving router state.
+    const historyToken = `dish-feed-${++nextDishFeedHistoryToken}`;
+    const currentState = window.history.state;
+    const baseState = currentState && typeof currentState === "object" ? currentState : {};
+    let closedByPopState = false;
+
+    window.history.pushState({ ...baseState, dishFeed: true, dishFeedToken: historyToken }, "");
+    const handlePop = () => {
+      if (window.history.state?.dishFeedToken === historyToken) return;
+      closedByPopState = true;
+      onCloseRef.current();
+    };
     window.addEventListener("popstate", handlePop);
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = previousOverflow;
       window.removeEventListener("popstate", handlePop);
-      // If we're closing without popstate (user clicked button), pop our entry
-      if (window.history.state?.dishFeed) {
+      // If we're closing without popstate (user clicked button), pop only our entry
+      if (!closedByPopState && window.history.state?.dishFeedToken === historyToken) {
         window.history.back();
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Track the dish explicitly opened in the feed; card rendering alone is not a view.
@@ -107,50 +150,80 @@ const DishFeed = ({
   }, [startIndex, dishes, restaurant.id, isPreview]);
 
   useEffect(() => {
-    if (presentation !== "social" || isPreview) return;
+    if (presentation !== "social" || isPreview || isExposurePaused) return;
 
     const root = scrollRef.current;
     if (!root || typeof IntersectionObserver === "undefined") return;
 
     const timers = new Map<string, number>();
-    const trackedInFeed = new Set<string>();
+    const visibleDishes = new Set<string>();
+
+    const clearTimer = (dishId: string) => {
+      const timer = timers.get(dishId);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timers.delete(dishId);
+      }
+    };
+
+    const clearAllTimers = () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
+    };
+
+    const scheduleImpression = (dishId: string) => {
+      const impressionKey = `${restaurant.id}:${dishId}`;
+      if (document.hidden || trackedImpressionsRef.current.has(impressionKey) || timers.has(dishId)) {
+        return;
+      }
+      const timer = window.setTimeout(() => {
+        timers.delete(dishId);
+        if (document.hidden || !visibleDishes.has(dishId)) return;
+        trackedImpressionsRef.current.add(impressionKey);
+        const dish = dishesRef.current.find((item) => item.id === dishId);
+        if (!dish) return;
+        trackDishImpressionOnce({
+          restaurantId: restaurant.id,
+          dishId: dish.id,
+          categoryId: dish.category || undefined,
+          isPreview,
+        });
+      }, 3000);
+      timers.set(dishId, timer);
+    };
+
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         const dishId = (entry.target as HTMLElement).dataset.dishExposure;
         if (!dishId) continue;
 
         if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
-          if (trackedInFeed.has(dishId) || timers.has(dishId)) continue;
-          const timer = window.setTimeout(() => {
-            timers.delete(dishId);
-            trackedInFeed.add(dishId);
-            const dish = dishes.find((item) => item.id === dishId);
-            if (!dish) return;
-            trackDishImpressionOnce({
-              restaurantId: restaurant.id,
-              dishId: dish.id,
-              categoryId: dish.category || undefined,
-              isPreview,
-            });
-          }, 3000);
-          timers.set(dishId, timer);
+          visibleDishes.add(dishId);
+          scheduleImpression(dishId);
         } else {
-          const timer = timers.get(dishId);
-          if (timer !== undefined) {
-            window.clearTimeout(timer);
-            timers.delete(dishId);
-          }
+          visibleDishes.delete(dishId);
+          clearTimer(dishId);
         }
       }
     }, { root, threshold: [0, 0.5] });
 
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        clearAllTimers();
+        return;
+      }
+      visibleDishes.forEach((dishId) => scheduleImpression(dishId));
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     root.querySelectorAll<HTMLElement>("[data-dish-exposure]").forEach((element) => observer.observe(element));
 
     return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       observer.disconnect();
-      timers.forEach((timer) => window.clearTimeout(timer));
+      clearAllTimers();
     };
-  }, [dishes, isPreview, presentation, restaurant.id]);
+  }, [dishIdsKey, isExposurePaused, isPreview, presentation, restaurant.id]);
 
   return (
     <div className="fixed inset-0 z-50 bg-background" data-menu-presentation={presentation}>
@@ -169,10 +242,14 @@ const DishFeed = ({
 
       {/* Scrollable feed */}
       <div ref={scrollRef} className="h-[calc(100vh-57px)] overflow-y-auto lg:px-6 lg:py-6">
-        <div className={`lg:mx-auto ${presentation === "social" ? "lg:grid lg:max-w-7xl lg:grid-cols-3 lg:gap-6" : "lg:max-w-3xl"}`}>
+        <div
+          ref={listRef}
+          className={`lg:mx-auto ${presentation === "social" ? "lg:grid lg:max-w-7xl lg:grid-cols-3 lg:gap-6" : "lg:max-w-3xl"}`}
+        >
         {dishes.map((dish) => (
           <div
             key={dish.id}
+            data-dish-card={dish.id}
             className={`border-b border-border animate-fade-in ${presentation === "social" ? "lg:overflow-hidden lg:rounded-xl lg:border" : "mx-auto w-full max-w-3xl"}`}
           >
             {/* Dish image */}

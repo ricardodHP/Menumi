@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Dish, RestaurantInfo } from "@/data/restaurant";
 import DishFeed from "./DishFeed";
@@ -13,6 +13,7 @@ class MockIntersectionObserver implements IntersectionObserver {
   readonly root: Element | Document | null;
   readonly rootMargin: string;
   readonly thresholds: ReadonlyArray<number>;
+  disconnected = false;
 
   constructor(
     private readonly callback: IntersectionObserverCallback,
@@ -29,7 +30,9 @@ class MockIntersectionObserver implements IntersectionObserver {
     this.targets.push(target);
   }
 
-  disconnect() {}
+  disconnect() {
+    this.disconnected = true;
+  }
 
   unobserve(target: Element) {
     const index = this.targets.indexOf(target);
@@ -71,7 +74,14 @@ vi.mock("@/contexts/LikesContext", () => ({
 }));
 
 vi.mock("@/components/ReviewsModal", () => ({
-  default: ({ open }: { open: boolean }) => (open ? <div role="dialog">Reviews</div> : null),
+  default: ({ open, onClose }: { open: boolean; onClose: () => void }) => (
+    open ? (
+      <div role="dialog">
+        Reviews
+        <button type="button" onClick={onClose}>Cerrar reseñas</button>
+      </div>
+    ) : null
+  ),
 }));
 
 const dish = {
@@ -117,7 +127,9 @@ describe("DishFeed analytics boundary", () => {
   });
 
   afterEach(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
     vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -355,5 +367,192 @@ describe("DishFeed analytics boundary", () => {
     expect(screen.queryByRole("button", { name: "Ver y dejar reseñas" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ver comentarios" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("scrolls directly to the selected dish card when startIndex is greater than zero", () => {
+    const secondDish: Dish = { ...dish, id: "dish-2", name: "Tacos al pastor" };
+    const scrollIntoViewSpy = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewSpy;
+
+    render(
+      <DishFeed
+        dishes={[dish, secondDish]}
+        startIndex={1}
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const secondCard = document.querySelector<HTMLElement>('[data-dish-card="dish-2"]');
+    expect(secondCard).not.toBeNull();
+    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
+    expect(scrollIntoViewSpy.mock.instances[0]).toBe(secondCard);
+    expect(scrollIntoViewSpy).toHaveBeenCalledWith({ behavior: "instant", block: "start" });
+    expect(trackEventMock).toHaveBeenCalledWith({
+      restaurantId: "restaurant-1",
+      eventType: "dish_view",
+      dishId: "dish-2",
+      categoryId: "category-1",
+      isPreview: false,
+    });
+  });
+
+  it("cancels exposure timers when the tab becomes hidden and restarts a full 3s window on return", () => {
+    vi.useFakeTimers();
+    render(
+      <DishFeed
+        dishes={[dish, { ...dish, id: "dish-2", name: "Tacos" }]}
+        startIndex={0}
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const target = document.querySelector<HTMLElement>('[data-dish-exposure="dish-2"]')!;
+    const observer = intersectionObservers[0];
+    observer.trigger(target, 0.6);
+    vi.advanceTimersByTime(2000);
+
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    fireEvent(document, new Event("visibilitychange"));
+    vi.advanceTimersByTime(5000);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    fireEvent(document, new Event("visibilitychange"));
+    vi.advanceTimersByTime(2999);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    expect(trackDishImpressionOnceMock).toHaveBeenCalledTimes(1);
+    expect(trackDishImpressionOnceMock).toHaveBeenCalledWith({
+      restaurantId: "restaurant-1",
+      dishId: "dish-2",
+      categoryId: "category-1",
+      isPreview: false,
+    });
+  });
+
+  it("pauses exposure tracking while the image lightbox or reviews modal is open", () => {
+    vi.useFakeTimers();
+    render(
+      <DishFeed
+        dishes={[dish]}
+        startIndex={0}
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const target = document.querySelector<HTMLElement>('[data-dish-exposure="dish-1"]')!;
+    intersectionObservers[0].trigger(target, 0.8);
+    vi.advanceTimersByTime(1500);
+
+    // Open reviews modal
+    fireEvent.click(screen.getByRole("button", { name: "Ver comentarios" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(intersectionObservers[0].disconnected).toBe(true);
+    vi.advanceTimersByTime(4000);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+
+    // Close reviews modal -> new observer resumes cleanly
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar reseñas" }));
+    expect(intersectionObservers).toHaveLength(2);
+    intersectionObservers[1].trigger(target, 0.8);
+    vi.advanceTimersByTime(1500);
+
+    // Open lightbox via single tap (280ms delay)
+    fireEvent.click(screen.getByRole("img", { name: "Guacamole" }));
+    act(() => {
+      vi.advanceTimersByTime(280);
+    });
+    expect(screen.getByRole("button", { name: "Cerrar imagen" })).toBeInTheDocument();
+    expect(intersectionObservers[1].disconnected).toBe(true);
+    vi.advanceTimersByTime(4000);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+
+    // Close lightbox -> requires a fresh 3s window
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar imagen" }));
+    expect(intersectionObservers).toHaveLength(3);
+    intersectionObservers[2].trigger(target, 0.8);
+    vi.advanceTimersByTime(2999);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(trackDishImpressionOnceMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reset active exposure timers when dishes re-render with a new array reference for the same IDs", () => {
+    vi.useFakeTimers();
+    const dishesInitial: Dish[] = [dish, { ...dish, id: "dish-2", name: "Tacos" }];
+    const { rerender } = render(
+      <DishFeed
+        dishes={dishesInitial}
+        startIndex={0}
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const target = document.querySelector<HTMLElement>('[data-dish-exposure="dish-2"]')!;
+    intersectionObservers[0].trigger(target, 0.7);
+    vi.advanceTimersByTime(1500);
+
+    rerender(
+      <DishFeed
+        dishes={dishesInitial.map((item) => ({ ...item }))}
+        startIndex={0}
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(intersectionObservers).toHaveLength(1);
+    expect(intersectionObservers[0].disconnected).toBe(false);
+    vi.advanceTimersByTime(1500);
+    expect(trackDishImpressionOnceMock).toHaveBeenCalledTimes(1);
+    expect(trackDishImpressionOnceMock).toHaveBeenCalledWith({
+      restaurantId: "restaurant-1",
+      dishId: "dish-2",
+      categoryId: "category-1",
+      isPreview: false,
+    });
+  });
+
+  it("cleans up pending tap timers on unmount and closes cleanly on browser back without extra history.back()", () => {
+    vi.useFakeTimers();
+    const onClose = vi.fn();
+    window.history.replaceState({ idx: 2, key: "menu-entry" }, "");
+    const pushStateSpy = vi.spyOn(window.history, "pushState");
+    const backSpy = vi.spyOn(window.history, "back").mockImplementation(() => {});
+
+    const { unmount } = render(
+      <DishFeed
+        dishes={[dish]}
+        startIndex={0}
+        restaurant={restaurant}
+        onClose={onClose}
+      />,
+    );
+
+    expect(pushStateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ idx: 2, key: "menu-entry", dishFeed: true, dishFeedToken: expect.any(String) }),
+      "",
+    );
+
+    // Trigger pending single-tap timer before closing
+    fireEvent.click(screen.getByRole("img", { name: "Guacamole" }));
+
+    // Simulate browser back: history returns to previous state and fires popstate
+    window.history.replaceState({ idx: 2, key: "menu-entry" }, "");
+    fireEvent(window, new PopStateEvent("popstate"));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(backSpy).not.toHaveBeenCalled();
+
+    // Advance timers to verify cleared tap timer causes no side effects
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
   });
 });
