@@ -13,10 +13,12 @@ import {
   getTopDishRankings,
   getDashboardPeriod,
   type DishVisibilityOpportunity,
+  type DashboardPeriod,
   TOP_DISH_RANKING_LIMIT,
   type DashboardEvent,
   type DashboardRange,
 } from "@/lib/dashboard-statistics";
+import { normalizeMenuLayout, type MenuLayout } from "@/lib/menu-layout";
 
 interface DishMeta {
   id: string;
@@ -43,16 +45,37 @@ const compactRangeLabel: Record<DashboardRange, string> = {
   month: "30 días",
 };
 
+const layoutDisplayLabel: Record<MenuLayout, string> = {
+  social: "Red social",
+  classic: "Carta clásica",
+  gallery: "Galería",
+};
+
+function formatCount(count: number, singular: string, plural: string): string {
+  return `${count.toLocaleString()} ${count === 1 ? singular : plural}`;
+}
+
 export default function DashboardStats() {
   const { restaurant, loading: loadingR } = useManagedRestaurant();
   const [range, setRange] = useState<DashboardRange>("week");
+  const [period, setPeriod] = useState<DashboardPeriod>(() => getDashboardPeriod("week"));
   const [events, setEvents] = useState<DashboardEvent[]>([]);
   const [dishes, setDishes] = useState<DishMeta[]>([]);
   const [categories, setCategories] = useState<CategoryMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  const period = useMemo(() => getDashboardPeriod(range), [range]);
+
+  const handleRangeChange = (nextRange: DashboardRange) => {
+    if (nextRange === range) return;
+    setRange(nextRange);
+    setPeriod(getDashboardPeriod(nextRange));
+  };
+
+  const handleRetry = () => {
+    setPeriod(getDashboardPeriod(range));
+    setRefreshKey((key) => key + 1);
+  };
 
   useEffect(() => {
     const restaurantId = restaurant?.id;
@@ -102,7 +125,7 @@ export default function DashboardStats() {
     return () => {
       cancelled = true;
     };
-  }, [restaurant?.id, range, period, refreshKey]);
+  }, [restaurant?.id, period, refreshKey]);
 
   const stats = useMemo(
     () => aggregateDashboardEvents(events, restaurant?.id ?? "", period, new Set(dishes.map((dish) => dish.id))),
@@ -169,6 +192,9 @@ export default function DashboardStats() {
     }))
     .filter((opportunity) => opportunity.dish);
 
+  const activeMenuLayout = normalizeMenuLayout(restaurant.menu_layout);
+  const hasExposureHistory = stats.dishExposureSessions.length > 0;
+
   return (
     <DashboardLayout>
       <div className="flex items-start justify-between gap-3 mb-6 flex-wrap">
@@ -181,17 +207,17 @@ export default function DashboardStats() {
           </p>
         </div>
         <div className="grid w-full grid-cols-3 gap-1 rounded-md border p-1 sm:flex sm:w-auto">
-          {(["day", "week", "month"] as DashboardRange[]).map((period) => (
+          {(["day", "week", "month"] as DashboardRange[]).map((optionRange) => (
             <Button
-              key={period}
+              key={optionRange}
               size="sm"
-              variant={range === period ? "default" : "ghost"}
-              onClick={() => setRange(period)}
-              aria-pressed={range === period}
+              variant={range === optionRange ? "default" : "ghost"}
+              onClick={() => handleRangeChange(optionRange)}
+              aria-pressed={range === optionRange}
               className="h-8 min-w-0 whitespace-nowrap px-2 text-xs sm:px-3"
             >
-              <span className="sm:hidden">{compactRangeLabel[period]}</span>
-              <span className="hidden sm:inline">{rangeLabel[period]}</span>
+              <span className="sm:hidden">{compactRangeLabel[optionRange]}</span>
+              <span className="hidden sm:inline">{rangeLabel[optionRange]}</span>
             </Button>
           ))}
         </div>
@@ -203,7 +229,7 @@ export default function DashboardStats() {
         <Card>
           <CardContent className="py-8 text-center">
             <p className="text-sm text-muted-foreground mb-3">No se pudieron cargar las estadísticas.</p>
-            <Button size="sm" variant="outline" onClick={() => setRefreshKey((key) => key + 1)}>
+            <Button size="sm" variant="outline" onClick={handleRetry}>
               Reintentar
             </Button>
           </CardContent>
@@ -244,6 +270,8 @@ export default function DashboardStats() {
             eligibleDishCount={opportunities.eligibleDishCount}
             reason={opportunities.reason}
             periodLabel={rangeLabel[range].toLowerCase()}
+            menuLayout={activeMenuLayout}
+            hasExposureHistory={hasExposureHistory}
           />
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -253,10 +281,10 @@ export default function DashboardStats() {
               empty="Sin aperturas de detalle en este período"
               items={viewedDishes.map(({ dish, views, adds, viewingSessions, viewingSessionsWithAdd, addRate }) => ({
                 name: dish!.name,
-                value: `${views} vistas · ${adds} agregados`,
+                value: `${formatCount(views, "apertura", "aperturas")} · ${formatCount(adds, "agregado", "agregados")}`,
                 detail: addRate === null
                   ? "Sin sesiones únicas para calcular una tasa"
-                  : `${viewingSessionsWithAdd}/${viewingSessions} sesiones con vista y agregado · ${Math.round(addRate)}% tasa`,
+                  : `${viewingSessionsWithAdd}/${viewingSessions} ${viewingSessions === 1 ? "sesión" : "sesiones"} con apertura y agregado · ${Math.round(addRate)}% tasa`,
               }))}
             />
             <ListCard
@@ -265,10 +293,10 @@ export default function DashboardStats() {
               empty="Sin agregados en este período"
               items={addedDishes.map(({ dish, adds, views, viewingSessions, addingSessions, viewingSessionsWithAdd, addRate }) => ({
                 name: dish!.name,
-                value: `${adds} agregados`,
+                value: formatCount(adds, "agregado", "agregados"),
                 detail: addRate === null
-                  ? `${addingSessions} sesiones agregaron · ${views} vistas · sin tasa de embudo`
-                  : `${addingSessions} sesiones agregaron · ${viewingSessionsWithAdd}/${viewingSessions} sesiones con vista y agregado · ${Math.round(addRate)}% tasa`,
+                  ? `${formatCount(addingSessions, "sesión agregó", "sesiones agregaron")} · ${formatCount(views, "apertura", "aperturas")} · sin tasa de embudo`
+                  : `${formatCount(addingSessions, "sesión agregó", "sesiones agregaron")} · ${viewingSessionsWithAdd}/${viewingSessions} ${viewingSessions === 1 ? "sesión" : "sesiones"} con apertura y agregado · ${Math.round(addRate)}% tasa`,
               }))}
             />
             <ListCard
@@ -364,12 +392,19 @@ function OpportunitiesCard({
   eligibleDishCount,
   reason,
   periodLabel,
+  menuLayout,
+  hasExposureHistory,
 }: {
   opportunities: (DishVisibilityOpportunity & { dish: DishMeta | undefined })[];
   eligibleDishCount: number;
   reason: "insufficient_traffic" | "insufficient_comparison_data" | "no_clear_difference" | "opportunities_found";
   periodLabel: string;
+  menuLayout: MenuLayout;
+  hasExposureHistory: boolean;
 }) {
+  const isSocialLayout = menuLayout === "social";
+  const layoutName = layoutDisplayLabel[menuLayout];
+
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -381,36 +416,49 @@ function OpportunitiesCard({
         </p>
       </CardHeader>
       <CardContent className="pt-0">
-        {opportunities.length === 0 ? (
-          <p className="py-2 text-sm text-muted-foreground">
-            {reason === "insufficient_traffic"
-              ? "Aún faltan aperturas del menú para generar sugerencias confiables. Se requieren al menos 10 sesiones en este período."
-              : reason === "insufficient_comparison_data"
-                ? "Aún falta exposición suficiente para comparar dos o más platillos dentro de una misma categoría."
-                : eligibleDishCount === 0
-                  ? "No hay datos suficientes para comparar platillos en este período."
-                  : "No aparecen diferencias claras de exposición entre platillos comparables en este período."}
+        {!isSocialLayout && !hasExposureHistory ? (
+          <p role="status" className="py-2 text-sm text-muted-foreground">
+            Tu menú usa actualmente el diseño {layoutName}, que no registra exposiciones de feed. Las oportunidades de visibilidad solo se generan cuando el menú está configurado en Red social.
+          </p>
+        ) : opportunities.length === 0 ? (
+          <p role="status" className="py-2 text-sm text-muted-foreground">
+            {!isSocialLayout
+              ? `Tu menú usa actualmente el diseño ${layoutName}, donde no se registran nuevas exposiciones. En este período hay historial previo de Red social, pero no alcanza para mostrar oportunidades comparables.`
+              : reason === "insufficient_traffic"
+                ? "Aún faltan aperturas del menú para generar sugerencias confiables. Se requieren al menos 10 sesiones en este período."
+                : reason === "insufficient_comparison_data"
+                  ? "Aún falta exposición suficiente para comparar dos o más platillos dentro de una misma categoría."
+                  : eligibleDishCount === 0
+                    ? "No hay datos suficientes para comparar platillos en este período."
+                    : "No aparecen diferencias claras de exposición entre platillos comparables en este período."}
           </p>
         ) : (
-          <ol className="space-y-2">
-            {opportunities.map((opportunity) => (
-              <li key={opportunity.dishId} className="rounded-md border p-3">
-                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="min-w-0">
-                    <p className="break-words text-sm font-semibold">{opportunity.dish!.name}</p>
-                    <p className="text-sm text-muted-foreground">
-                      Baja exposición: {opportunity.exposureSessions} sesiones frente a una mediana de {opportunity.categoryMedianExposureSessions} en su categoría.
-                    </p>
+          <div className="space-y-3">
+            {!isSocialLayout && (
+              <p role="status" className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+                Historial previo de Red social: tu menú ahora usa {layoutName}, donde ya no se registran nuevas exposiciones. Estas sugerencias corresponden a actividad anterior en {periodLabel}.
+              </p>
+            )}
+            <ol className="space-y-2">
+              {opportunities.map((opportunity) => (
+                <li key={opportunity.dishId} className="rounded-md border p-3">
+                  <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-semibold">{opportunity.dish!.name}</p>
+                      <p className="text-sm text-muted-foreground">
+                        Baja exposición: {formatCount(opportunity.exposureSessions, "sesión", "sesiones")} frente a una mediana de {opportunity.categoryMedianExposureSessions} en su categoría.
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {opportunity.isFeatured
-                    ? "Prueba subirlo dentro de su categoría."
-                    : "Prueba destacarlo o subirlo dentro de su categoría."}
-                </p>
-              </li>
-            ))}
-          </ol>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {opportunity.isFeatured
+                      ? "Prueba subirlo dentro de su categoría."
+                      : "Prueba destacarlo o subirlo dentro de su categoría."}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
         )}
         <p className="mt-3 text-xs text-muted-foreground">
           Cuenta una exposición cuando el nombre, la descripción y el precio están al menos 50% visibles durante 3 segundos en el diseño Red social. Es una señal de pantalla, no confirma lectura ni pedidos.
