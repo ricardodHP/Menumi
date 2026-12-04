@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useLayoutEffect, type CSSProperties } from "react";
+import { useState, useMemo, useEffect, useLayoutEffect, type CSSProperties } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useCart, getStoredName } from "@/contexts/CartContext";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import DishGrid from "@/components/DishGrid";
 import DishFeed from "@/components/DishFeed";
 import ClassicMenu from "@/components/menu-layouts/ClassicMenu";
 import GalleryMenu from "@/components/menu-layouts/GalleryMenu";
+import { matchesDishSearch } from "@/components/menu-layouts/menu-sections";
 import CartFloatingButton from "@/components/CartFloatingButton";
 import CartModal from "@/components/CartModal";
 import AssistantFloatingButton from "@/components/AssistantFloatingButton";
@@ -24,9 +25,16 @@ interface RestaurantViewProps {
   categories: Category[];
   dishes: Dish[];
   isPreview?: boolean;
+  onReviewSubmitted?: () => void;
 }
 
-const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: RestaurantViewProps) => {
+const RestaurantView = ({
+  restaurant,
+  categories,
+  dishes,
+  isPreview = false,
+  onReviewSubmitted,
+}: RestaurantViewProps) => {
   const [activeCategory, setActiveCategory] = useState<string | null>(() => (
     restaurant.menuLayout === "social" ? "populares" : null
   ));
@@ -38,7 +46,6 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
   const [searchOpen, setSearchOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [restaurantReviewsOpen, setRestaurantReviewsOpen] = useState(false);
-  const [refreshTick, setRefreshTick] = useState(0);
   const [searchParams, setSearchParams] = useSearchParams();
   const { setRestaurantScope, joinSharedCart, shared } = useCart();
 
@@ -95,8 +102,7 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
     let result = dishes;
     if (searchQuery.trim()) {
       // Search ignores category filter and looks in ALL dishes of the restaurant
-      const q = searchQuery.toLowerCase();
-      result = result.filter((d) => d.name.toLowerCase().includes(q));
+      result = result.filter((dish) => matchesDishSearch(dish, searchQuery));
     } else if (activeCategory === "populares") {
       result = [...result].sort((a, b) =>
         restaurant.showByRating ? b.rating - a.rating : b.likes - a.likes,
@@ -186,9 +192,10 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
     return categories.find((category) => category.id === activeCategory)?.name ?? null;
   }, [activeCategory, categories, searchQuery]);
 
-  const handleReviewSubmitted = useCallback(() => {
-    setRefreshTick((t) => t + 1);
-  }, []);
+  const activeSelectedDish = useMemo(
+    () => (selectedDish ? dishes.find((item) => item.id === selectedDish.id) ?? selectedDish : null),
+    [dishes, selectedDish],
+  );
 
   return (
     <div className="min-h-screen bg-background" style={rootStyle} data-menu-theme={menuTheme}>
@@ -327,6 +334,11 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
               dishes={filteredDishes}
               onDishClick={handleDishClick}
               resetKey={`${activeCategory ?? "none"}|${searchQuery}|${viewMode}`}
+              emptyMessage={
+                searchQuery.trim()
+                  ? "No encontramos platillos con esa búsqueda."
+                  : "No hay platillos en esta categoría"
+              }
             />
           ) : (
             <DishGrid
@@ -337,6 +349,11 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
                 if (feedIndex >= 0) handleDishClick(feedIndex);
               }}
               resetKey={`${activeCategory ?? "none"}|${searchQuery}|${viewMode}`}
+              emptyMessage={
+                searchQuery.trim()
+                  ? "No encontramos platillos destacados con esa búsqueda."
+                  : "No hay platillos destacados en esta selección"
+              }
             />
           )}
         </>
@@ -364,12 +381,12 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
 
       {feedOpen && (
         <DishFeed
-          dishes={restaurant.menuLayout === "social" ? filteredDishes : selectedDish ? [selectedDish] : []}
+          dishes={restaurant.menuLayout === "social" ? filteredDishes : activeSelectedDish ? [activeSelectedDish] : []}
           startIndex={feedStartIndex}
           restaurant={restaurant}
-          headerTitle={restaurant.menuLayout === "social" ? activeCategoryName ?? restaurant.username : selectedDish?.name ?? restaurant.username}
+          headerTitle={restaurant.menuLayout === "social" ? activeCategoryName ?? restaurant.username : activeSelectedDish?.name ?? restaurant.username}
           onClose={() => setFeedOpen(false)}
-          onReviewSubmitted={handleReviewSubmitted}
+          onReviewSubmitted={onReviewSubmitted}
           isPreview={isPreview}
           presentation={restaurant.menuLayout}
         />
@@ -385,7 +402,7 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
           title={`Reseñas de ${restaurant.name}`}
           restaurantId={restaurant.id}
           allowRestaurantSubmission={restaurant.allowReviews !== false}
-          onSubmitted={handleReviewSubmitted}
+          onSubmitted={onReviewSubmitted}
         />
       )}
       </div>

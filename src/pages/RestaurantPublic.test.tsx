@@ -29,12 +29,17 @@ vi.mock("@/lib/analytics", () => ({
 }));
 
 vi.mock("@/components/RestaurantView", () => ({
-  default: ({ restaurant }: { restaurant: RestaurantInfo }) => (
+  default: ({ restaurant, onReviewSubmitted }: { restaurant: RestaurantInfo; onReviewSubmitted?: () => void }) => (
     <div>
       Menú de {restaurant.name}
       <span data-testid="menu-layout">{restaurant.menuLayout}</span>
       <span data-testid="menu-theme">{restaurant.menuTheme}</span>
       <span data-testid="cuisine-template">{restaurant.cuisineTemplate}</span>
+      {onReviewSubmitted && (
+        <button type="button" onClick={onReviewSubmitted}>
+          Simular reseña
+        </button>
+      )}
     </div>
   ),
 }));
@@ -63,6 +68,7 @@ const emptyMenu = {
   restaurant,
   categories: [] as Category[],
   dishes: [] as Dish[],
+  reload: vi.fn(),
 };
 
 describe("RestaurantPublic preview boundary", () => {
@@ -220,5 +226,39 @@ describe("RestaurantPublic preview boundary", () => {
 
     expect(screen.getByText("Restaurante no encontrado")).toBeInTheDocument();
     expect(trackMenuViewOnceMock).not.toHaveBeenCalled();
+  });
+
+  it("triggers background reload on review submission without re-firing menu_view", () => {
+    const reload = vi.fn();
+    useRestaurantDataMock.mockReturnValue({ ...emptyMenu, reload });
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/r/dragon-dorado"]}>
+        <Routes>
+          <Route path="/r/:slug" element={<RestaurantPublic />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(trackMenuViewOnceMock).toHaveBeenCalledTimes(1);
+
+    screen.getByRole("button", { name: "Simular reseña" }).click();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    // Simulate background reload returning a fresh restaurant object for the same ID
+    useRestaurantDataMock.mockReturnValue({
+      ...emptyMenu,
+      restaurant: { ...restaurant, posts: 2 },
+      reload,
+    });
+    rerender(
+      <MemoryRouter initialEntries={["/r/dragon-dorado"]}>
+        <Routes>
+          <Route path="/r/:slug" element={<RestaurantPublic />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(trackMenuViewOnceMock).toHaveBeenCalledTimes(1);
   });
 });

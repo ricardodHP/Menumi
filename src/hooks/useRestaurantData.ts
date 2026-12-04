@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Category, Dish, RestaurantInfo } from "@/data/restaurant";
 import { filterPublicMenuRecords } from "@/lib/restaurant-public";
@@ -17,6 +17,7 @@ interface UseRestaurantDataResult {
   restaurant: RestaurantInfo | null;
   categories: Category[];
   dishes: Dish[];
+  reload: () => void;
 }
 
 /**
@@ -29,7 +30,9 @@ export function useRestaurantData(
   options: { preview?: boolean } = {},
 ): UseRestaurantDataResult {
   const preview = options.preview ?? false;
-  const [state, setState] = useState<UseRestaurantDataResult>({
+  const [reloadTick, setReloadTick] = useState(0);
+  const loadedScopeRef = useRef<string | null>(null);
+  const [state, setState] = useState<Omit<UseRestaurantDataResult, "reload">>({
     loading: true,
     notFound: false,
     restaurant: null,
@@ -37,14 +40,24 @@ export function useRestaurantData(
     dishes: [],
   });
 
+  const reload = useCallback(() => {
+    setReloadTick((tick) => tick + 1);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
+    const scopeKey = `${slug ?? ""}:${preview ? "preview" : "public"}`;
+    const isBackgroundRefresh = loadedScopeRef.current === scopeKey && reloadTick > 0;
+
     async function load() {
       if (!slug) {
+        loadedScopeRef.current = null;
         setState({ loading: false, notFound: true, restaurant: null, categories: [], dishes: [] });
         return;
       }
-      setState((s) => ({ ...s, loading: true }));
+      if (!isBackgroundRefresh) {
+        setState((s) => ({ ...s, loading: true }));
+      }
 
       const restaurantQuery = supabase
         .from("restaurants")
@@ -146,13 +159,14 @@ export function useRestaurantData(
         status: r.status,
       };
 
+      loadedScopeRef.current = scopeKey;
       setState({ loading: false, notFound: false, restaurant, categories, dishes });
     }
     load();
     return () => {
       cancelled = true;
     };
-  }, [slug, preview]);
+  }, [slug, preview, reloadTick]);
 
-  return state;
+  return { ...state, reload };
 }

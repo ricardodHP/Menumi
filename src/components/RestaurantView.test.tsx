@@ -11,6 +11,7 @@ const presentationMocks = vi.hoisted(() => ({
   gallery: vi.fn(),
   feed: vi.fn(),
   stories: vi.fn(),
+  grid: vi.fn(),
 }));
 
 vi.mock("@/lib/analytics", () => ({
@@ -44,7 +45,12 @@ vi.mock("@/components/CategoryStories", () => ({
     );
   },
 }));
-vi.mock("@/components/DishGrid", () => ({ default: () => null }));
+vi.mock("@/components/DishGrid", () => ({
+  default: (props: { dishes: Dish[]; emptyMessage?: string }) => {
+    presentationMocks.grid(props);
+    return props.dishes.length === 0 ? <div role="status">{props.emptyMessage}</div> : null;
+  },
+}));
 vi.mock("@/components/DishFeed", () => ({
   default: (props: { dishes: Dish[]; startIndex: number; presentation?: string }) => {
     presentationMocks.feed(props);
@@ -143,6 +149,7 @@ describe("RestaurantView analytics boundary", () => {
     presentationMocks.gallery.mockReset();
     presentationMocks.feed.mockReset();
     presentationMocks.stories.mockReset();
+    presentationMocks.grid.mockReset();
   });
 
   it("keeps Social on its existing category experience and starts at Populares", () => {
@@ -302,5 +309,30 @@ describe("RestaurantView analytics boundary", () => {
     fireEvent.change(searchInput, { target: { value: "guac" } });
     fireEvent.click(screen.getByRole("button", { name: "Limpiar búsqueda" }));
     expect(searchInput).toHaveValue("");
+  });
+
+  it("matches search across description and tags in Social and provides contextual empty messages", () => {
+    const taggedDish: Dish = { ...dish, description: "Aguacate fresco con totopos", tags: ["Vegano"] };
+    renderView(false, { menuLayout: "social", dishes: [taggedDish] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    const searchInput = screen.getByRole("textbox", { name: "Buscar en todos los platillos" });
+
+    fireEvent.change(searchInput, { target: { value: "totopos" } });
+    expect(presentationMocks.grid).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dishes: [taggedDish] }),
+    );
+
+    fireEvent.change(searchInput, { target: { value: "vegano" } });
+    expect(presentationMocks.grid).toHaveBeenLastCalledWith(
+      expect.objectContaining({ dishes: [taggedDish] }),
+    );
+
+    fireEvent.change(searchInput, { target: { value: "inexistente" } });
+    expect(screen.getByRole("status")).toHaveTextContent("No encontramos platillos con esa búsqueda.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar búsqueda" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Platillos destacados" }));
+    expect(screen.getByRole("status")).toHaveTextContent("No hay platillos destacados en esta selección");
   });
 });

@@ -16,7 +16,7 @@ export default function RestaurantPublic() {
   const [searchParams] = useSearchParams();
   const preview = searchParams.get("preview") === "1";
   const { user, isAdmin, isOwner } = useAuth();
-  const { loading, notFound, restaurant, categories, dishes } = useRestaurantData(slug, { preview });
+  const { loading, notFound, restaurant, categories, dishes, reload } = useRestaurantData(slug, { preview });
   const { session, leave } = useTableSession();
   const [ordersOpen, setOrdersOpen] = useState(false);
   const bannerStackRef = useRef<HTMLDivElement>(null);
@@ -24,6 +24,7 @@ export default function RestaurantPublic() {
 
   const showBanner = Boolean(session && session.restaurant_slug === slug);
   const hasTopBanner = preview || showBanner;
+  const restaurantId = restaurant?.id;
 
   useLayoutEffect(() => {
     if (!hasTopBanner) {
@@ -43,10 +44,10 @@ export default function RestaurantPublic() {
   }, [hasTopBanner, preview, showBanner, restaurant?.status]);
 
   useEffect(() => {
-    if (!loading && !notFound && restaurant) {
-      trackMenuViewOnce({ restaurantId: restaurant.id, isPreview: preview });
+    if (!loading && !notFound && restaurantId) {
+      trackMenuViewOnce({ restaurantId, isPreview: preview });
     }
-  }, [loading, notFound, preview, restaurant]);
+  }, [loading, notFound, preview, restaurantId]);
 
   if (loading) {
     return (
@@ -135,6 +136,7 @@ export default function RestaurantPublic() {
         categories={categories}
         dishes={dishes}
         isPreview={preview}
+        onReviewSubmitted={reload}
       />
       {showBanner && (
         <TableOrdersDrawer

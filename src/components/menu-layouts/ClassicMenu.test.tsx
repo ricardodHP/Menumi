@@ -163,12 +163,42 @@ describe("ClassicMenu", () => {
     expect(getOrder()).toEqual(["dish-2", "dish-1"]);
   });
 
-  it("lets search find dishes outside the active category", () => {
-    renderMenu({ activeCategory: "category-1", searchQuery: "Sopa" });
+  it("lets search find dishes outside the active category by name, description, or tag", () => {
+    const taggedDishes = dishes.map((item) =>
+      item.id === "dish-2" ? { ...item, tags: ["Best Seller", "Caliente"] } : item,
+    );
+    const { rerender } = renderMenu({ activeCategory: "category-1", dishes: taggedDishes, searchQuery: "Sopa" });
 
     expect(screen.getByText("Sopa Wonton")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Sopas" })).toBeInTheDocument();
     expect(screen.queryByText("Arroz frito Yangzhou")).not.toBeInTheDocument();
+
+    rerender(
+      <ClassicMenu
+        categories={categories}
+        dishes={taggedDishes}
+        searchQuery="verduras"
+        activeCategory="category-2"
+        showByRating={false}
+        onCategoryActivate={vi.fn()}
+        onDishOpen={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Arroz frito Yangzhou")).toBeInTheDocument();
+    expect(screen.queryByText("Sopa Wonton")).not.toBeInTheDocument();
+
+    rerender(
+      <ClassicMenu
+        categories={categories}
+        dishes={taggedDishes}
+        searchQuery="caliente"
+        activeCategory="category-1"
+        showByRating={false}
+        onCategoryActivate={vi.fn()}
+        onDishOpen={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Sopa Wonton")).toBeInTheDocument();
   });
 
   it("shows clear empty states for an empty catalog and an unmatched search", () => {

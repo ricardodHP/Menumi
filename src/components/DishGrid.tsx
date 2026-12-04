@@ -6,12 +6,18 @@ interface DishGridProps {
   onDishClick: (dishIndex: number) => void;
   /** Reset pagination when this key changes (e.g. category/search changes). */
   resetKey?: string;
+  emptyMessage?: string;
 }
 
 const PAGE_SIZE = 9;
 const EAGER_IMAGE_COUNT = 6;
 
-const DishGrid = ({ dishes, onDishClick, resetKey }: DishGridProps) => {
+const DishGrid = ({
+  dishes,
+  onDishClick,
+  resetKey,
+  emptyMessage = "No hay platillos en esta categoría",
+}: DishGridProps) => {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [failedImageIds, setFailedImageIds] = useState<Set<string>>(() => new Set());
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -52,7 +58,7 @@ const DishGrid = ({ dishes, onDishClick, resetKey }: DishGridProps) => {
   if (dishes.length === 0) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
-        <p className="text-sm">No hay platillos en esta categoría</p>
+        <p role="status" className="text-sm">{emptyMessage}</p>
       </div>
     );
   }

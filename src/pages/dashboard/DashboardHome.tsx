@@ -384,11 +384,22 @@ export default function DashboardHome() {
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <Label htmlFor="name">Nombre</Label>
-              <Input id="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <Input
+                id="name"
+                autoComplete="organization"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
             </div>
             <div>
               <Label htmlFor="phone">Teléfono</Label>
-              <Input id="phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+              <Input
+                id="phone"
+                type="tel"
+                autoComplete="tel"
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              />
             </div>
           </div>
 
@@ -405,7 +416,12 @@ export default function DashboardHome() {
 
           <div>
             <Label htmlFor="address">Dirección</Label>
-            <Input id="address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+            <Input
+              id="address"
+              autoComplete="street-address"
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+            />
           </div>
 
           <section className="space-y-3 border-t pt-5">
@@ -475,6 +491,7 @@ export default function DashboardHome() {
               <Input
                 id="wa"
                 type="tel"
+                autoComplete="tel"
                 value={form.whatsapp_link}
                 onChange={(e) => setForm({ ...form, whatsapp_link: e.target.value })}
                 placeholder="+52 55 1234 5678"
@@ -495,6 +512,7 @@ export default function DashboardHome() {
               <Label htmlFor="ig">Instagram (Solo introduce tu nombre de usuario)</Label>
               <Input
                 id="ig"
+                autoComplete="username"
                 value={form.instagram_link}
                 onChange={(e) => setForm({ ...form, instagram_link: e.target.value })}
                 placeholder="pastabella, @pastabella o URL de Instagram"
@@ -515,6 +533,7 @@ export default function DashboardHome() {
                     id={`delivery-${key}`}
                     type="url"
                     inputMode="url"
+                    autoComplete="url"
                     placeholder="https://…"
                     value={form.delivery_links[key] ?? ""}
                     onChange={(event) => setForm((current) => ({
@@ -530,6 +549,7 @@ export default function DashboardHome() {
                 <Label htmlFor="delivery-other-name">Otra plataforma (opcional)</Label>
                 <Input
                   id="delivery-other-name"
+                  autoComplete="off"
                   maxLength={40}
                   placeholder="Nombre de la plataforma"
                   value={form.delivery_links.other?.label ?? ""}
@@ -548,6 +568,7 @@ export default function DashboardHome() {
                   id="delivery-other-url"
                   type="url"
                   inputMode="url"
+                  autoComplete="url"
                   placeholder="https://…"
                   value={form.delivery_links.other?.url ?? ""}
                   onChange={(event) => setForm((current) => ({
@@ -595,12 +616,12 @@ export default function DashboardHome() {
           </fieldset>
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
-              <Label>Tema visual</Label>
+              <Label htmlFor="cuisine-template">Tema visual</Label>
               <Select
                 value={form.cuisine_template}
                 onValueChange={(v) => setForm({ ...form, cuisine_template: v as CuisineTemplate })}
               >
-                <SelectTrigger aria-label="Tema visual">
+                <SelectTrigger id="cuisine-template" aria-label="Tema visual">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -616,12 +637,12 @@ export default function DashboardHome() {
               </p>
             </div>
             <div>
-              <Label>Apariencia del menú</Label>
+              <Label htmlFor="menu-theme">Apariencia del menú</Label>
               <Select
                 value={form.menu_theme}
                 onValueChange={(value) => setForm({ ...form, menu_theme: normalizeMenuTheme(value) })}
               >
-                <SelectTrigger aria-label="Apariencia del menú">
+                <SelectTrigger id="menu-theme" aria-label="Apariencia del menú">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -637,12 +658,12 @@ export default function DashboardHome() {
               </p>
             </div>
             <div>
-              <Label>Orden de “Populares”</Label>
+              <Label htmlFor="popular-order">Orden de “Populares”</Label>
               <Select
                 value={form.show_by_rating ? "rating" : "likes"}
                 onValueChange={(value) => setForm({ ...form, show_by_rating: value === "rating" })}
               >
-                <SelectTrigger aria-label="Ordenar populares por">
+                <SelectTrigger id="popular-order" aria-label="Ordenar populares por">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

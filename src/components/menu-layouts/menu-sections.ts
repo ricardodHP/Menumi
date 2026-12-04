@@ -16,6 +16,14 @@ interface GetMenuSectionsOptions {
   showByRating: boolean;
 }
 
+export function matchesDishSearch(dish: Dish, rawQuery: string): boolean {
+  const query = rawQuery.trim().toLocaleLowerCase("es-MX");
+  if (!query) return true;
+  if (dish.name.toLocaleLowerCase("es-MX").includes(query)) return true;
+  if (dish.description.toLocaleLowerCase("es-MX").includes(query)) return true;
+  return dish.tags.some((tag) => tag.toLocaleLowerCase("es-MX").includes(query));
+}
+
 export function getMenuSections({
   categories,
   dishes,
@@ -25,7 +33,7 @@ export function getMenuSections({
 }: GetMenuSectionsOptions): MenuSection[] {
   const query = searchQuery.trim().toLocaleLowerCase("es-MX");
   const matchingDishes = query
-    ? dishes.filter((dish) => dish.name.toLocaleLowerCase("es-MX").includes(query))
+    ? dishes.filter((dish) => matchesDishSearch(dish, query))
     : dishes;
 
   if (!query && activeCategory === "populares") {
