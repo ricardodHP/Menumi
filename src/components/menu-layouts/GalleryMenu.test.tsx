@@ -68,13 +68,19 @@ describe("GalleryMenu", () => {
     expect(screen.getByText("$120.00 MXN")).toBeInTheDocument();
   });
 
-  it("uses category and dish photos only when they are real", () => {
+  it("uses category and dish photos only when they are real and falls back to typographic cards on error", () => {
     renderMenu();
 
     expect(screen.queryByRole("img", { name: "Arroz frito Yangzhou" })).not.toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Sopa Wonton" })).toHaveAttribute("src", "/wonton.jpg");
+    const dishImg = screen.getByRole("img", { name: "Sopa Wonton" });
+    expect(dishImg).toHaveAttribute("src", "/wonton.jpg");
+    expect(dishImg).toHaveAttribute("loading", "eager");
     expect(screen.getAllByRole("img").some((image) => image.getAttribute("src") === "/soup.jpg")).toBe(true);
     expect(screen.getAllByRole("img").some((image) => image.getAttribute("src") === "/category.jpg")).toBe(false);
+
+    fireEvent.error(dishImg);
+    expect(screen.queryByRole("img", { name: "Sopa Wonton" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("gallery-dish-dish-2")).toHaveAttribute("data-image-state", "typographic");
   });
 
   it("uses a text-led card when there is no dish photo", () => {

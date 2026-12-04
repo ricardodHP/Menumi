@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Category, Dish } from "@/data/restaurant";
 import { formatCurrency } from "@/lib/currency";
+import CategoryPillsNav from "./CategoryPillsNav";
 import { getMenuSections } from "./menu-sections";
 
 interface ClassicMenuProps {
@@ -25,6 +26,7 @@ export default function ClassicMenu({
   onDishOpen,
 }: ClassicMenuProps) {
   const [scrollRequest, setScrollRequest] = useState(0);
+  const [failedImageIds, setFailedImageIds] = useState<Set<string>>(() => new Set());
   const sections = useMemo(() => getMenuSections({
     categories,
     dishes,
@@ -32,6 +34,15 @@ export default function ClassicMenu({
     activeCategory,
     showByRating,
   }), [categories, dishes, searchQuery, activeCategory, showByRating]);
+
+  const markImageFailed = (dishId: string) => {
+    setFailedImageIds((prev) => {
+      if (prev.has(dishId)) return prev;
+      const next = new Set(prev);
+      next.add(dishId);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!activeCategory || searchQuery.trim()) return;
@@ -54,25 +65,16 @@ export default function ClassicMenu({
     setScrollRequest((request) => request + 1);
   };
 
+  let renderedImages = 0;
+
   return (
-    <div className="space-y-5 px-4 pb-28 pt-5 sm:px-6">
-      <nav aria-label="Índice de categorías" className="flex gap-2 overflow-x-auto pb-1">
-        {categoryLinks.map((category) => (
-          <button
-            key={category.id}
-            type="button"
-            aria-pressed={activeCategory === category.id}
-            onClick={() => activateCategory(category.id)}
-            className={`shrink-0 rounded-full border px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-              activeCategory === category.id
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-card text-foreground hover:bg-muted"
-            }`}
-          >
-            {category.label}
-          </button>
-        ))}
-      </nav>
+    <div className="space-y-5 px-4 pb-40 pt-5 sm:px-6 sm:pb-28">
+      <CategoryPillsNav
+        ariaLabel="Índice de categorías"
+        items={categoryLinks}
+        activeCategory={activeCategory}
+        onActivate={activateCategory}
+      />
 
       {sections.length === 0 ? (
         <p role="status" className="py-12 text-center text-sm text-muted-foreground">
@@ -106,7 +108,9 @@ export default function ClassicMenu({
               ) : (
                 <div>
                   {section.dishes.map((dish) => {
-                    const hasImage = dish.hasRealImage === true;
+                    const hasImage = dish.hasRealImage === true && !failedImageIds.has(dish.id);
+                    const isEager = hasImage && renderedImages < 4;
+                    if (hasImage) renderedImages += 1;
                     return (
                       <button
                         key={dish.id}
@@ -114,7 +118,7 @@ export default function ClassicMenu({
                         data-testid={`menu-dish-${dish.id}`}
                         data-dish-id={dish.id}
                         onClick={() => onDishOpen(dish)}
-                        className={`grid w-full items-center gap-3 border-b border-border/80 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        className={`grid w-full items-center gap-3 border-b border-border/80 py-3 pr-14 sm:pr-0 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                           hasImage
                             ? "grid-cols-[3.5rem_minmax(0,1fr)_auto]"
                             : "grid-cols-[minmax(0,1fr)_auto]"
@@ -124,7 +128,8 @@ export default function ClassicMenu({
                           <img
                             src={dish.image}
                             alt={dish.name}
-                            loading="lazy"
+                            loading={isEager ? "eager" : "lazy"}
+                            onError={() => markImageFailed(dish.id)}
                             width={56}
                             height={56}
                             className="h-14 w-14 rounded-md object-cover"

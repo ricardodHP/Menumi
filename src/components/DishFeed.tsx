@@ -43,6 +43,16 @@ const DishFeed = ({
   const trackedRef = useRef<Set<string>>(new Set());
   const trackedImpressionsRef = useRef<Set<string>>(new Set());
   const [reviewsForDish, setReviewsForDish] = useState<Dish | null>(null);
+  const [failedImageIds, setFailedImageIds] = useState<Set<string>>(() => new Set());
+
+  const markImageFailed = useCallback((dishId: string) => {
+    setFailedImageIds((prev) => {
+      if (prev.has(dishId)) return prev;
+      const next = new Set(prev);
+      next.add(dishId);
+      return next;
+    });
+  }, []);
 
   const dishesRef = useRef(dishes);
   dishesRef.current = dishes;
@@ -226,39 +236,50 @@ const DishFeed = ({
   }, [dishIdsKey, isExposurePaused, isPreview, presentation, restaurant.id]);
 
   return (
-    <div className="fixed inset-0 z-50 bg-background" data-menu-presentation={presentation}>
+    <div
+      className="fixed inset-0 z-50 flex h-[100dvh] flex-col bg-background"
+      data-menu-presentation={presentation}
+    >
       {/* Header */}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 bg-background border-b border-border">
+      <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between px-4 py-1.5 bg-background border-b border-border">
         <div className="flex items-center gap-2 min-w-0">
           <img src={restaurant.logo} alt="" className="w-8 h-8 rounded-full object-cover shrink-0" />
           <span className="text-sm font-semibold text-foreground truncate">
             {headerTitle ?? restaurant.username}
           </span>
         </div>
-        <button onClick={onClose} className="flex items-center gap-1 text-sm font-medium text-primary hover:opacity-80 transition-opacity shrink-0">
+        <button
+          type="button"
+          onClick={onClose}
+          className="flex min-h-[44px] items-center gap-1 px-1 text-sm font-medium text-primary hover:opacity-80 transition-opacity shrink-0"
+        >
           ← Volver al menú
         </button>
       </div>
 
       {/* Scrollable feed */}
-      <div ref={scrollRef} className="h-[calc(100vh-57px)] overflow-y-auto lg:px-6 lg:py-6">
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto pb-40 lg:px-6 lg:py-6 lg:pb-24">
         <div
           ref={listRef}
           className={`lg:mx-auto ${presentation === "social" ? "lg:grid lg:max-w-7xl lg:grid-cols-3 lg:gap-6" : "lg:max-w-3xl"}`}
         >
-        {dishes.map((dish) => (
+        {dishes.map((dish, index) => {
+          const imageFailed = failedImageIds.has(dish.id);
+          const hasDisplayablePhoto =
+            !imageFailed && (presentation === "social" || dish.hasRealImage === true);
+          return (
           <div
             key={dish.id}
             data-dish-card={dish.id}
             className={`border-b border-border animate-fade-in ${presentation === "social" ? "lg:overflow-hidden lg:rounded-xl lg:border" : "mx-auto w-full max-w-3xl"}`}
           >
             {/* Dish image */}
-            {presentation !== "classic" || dish.hasRealImage === true ? (
+            {presentation !== "classic" || (dish.hasRealImage === true && !imageFailed) ? (
               <div
                 className={`relative w-full select-none ${presentation === "classic" ? "mx-auto aspect-[4/3] max-h-[55vh] max-w-2xl" : "aspect-square"}`}
-                onClick={presentation === "social" || dish.hasRealImage === true ? () => handleImageTap(dish) : undefined}
+                onClick={hasDisplayablePhoto ? () => handleImageTap(dish) : undefined}
               >
-                {presentation !== "social" && dish.hasRealImage !== true ? (
+                {!hasDisplayablePhoto ? (
                   <div className="flex h-full w-full items-center justify-center bg-secondary/50 px-8 text-center font-serif text-2xl font-semibold text-secondary-foreground">
                     {dish.name}
                   </div>
@@ -266,7 +287,8 @@ const DishFeed = ({
                   <img
                     src={dish.image}
                     alt={dish.name}
-                    loading="lazy"
+                    loading={index === startIndex ? "eager" : "lazy"}
+                    onError={() => markImageFailed(dish.id)}
                     width={512}
                     height={512}
                     className="h-full w-full object-cover"
@@ -281,34 +303,37 @@ const DishFeed = ({
             ) : null}
 
             {/* Action bar */}
-            <div className="flex items-center justify-between px-4 py-2">
-              <div className="flex items-center gap-4">
+            <div className="flex items-center justify-between px-2 py-1">
+              <div className="flex items-center gap-1">
                 <button
+                  type="button"
                   onClick={() => {
                     if (!isPreview) toggleLike(dish.id);
                   }}
                   disabled={isPreview}
-                  className="active:scale-125 transition-transform"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center active:scale-125 transition-transform"
                   aria-label="Me gusta"
                 >
                   <Heart className={`w-6 h-6 transition-colors ${isLiked(dish.id) ? "text-red-500 fill-red-500" : "text-foreground"}`} />
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     if (!isPreview) setReviewsForDish(dish);
                   }}
                   disabled={isPreview}
-                  className="relative active:scale-125 transition-transform"
+                  className="relative flex min-h-[44px] min-w-[44px] items-center justify-center active:scale-125 transition-transform"
                   aria-label="Ver comentarios"
                 >
                   <MessageCircle className="w-6 h-6 text-foreground" />
                   {(dish.reviewsCount ?? 0) > 0 && (
-                    <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-semibold flex items-center justify-center">
+                    <span className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-semibold flex items-center justify-center">
                       {dish.reviewsCount}
                     </span>
                   )}
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     if (dish.isAvailable === false) return;
                     addItem(dish);
@@ -324,7 +349,7 @@ const DishFeed = ({
                   }}
                   disabled={dish.isAvailable === false}
                   aria-label={dish.isAvailable === false ? "Agotado" : undefined}
-                  className={`flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full transition-opacity ${
+                  className={`flex min-h-[44px] items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-full transition-opacity ${
                     dish.isAvailable === false
                       ? "bg-muted text-muted-foreground border border-border cursor-not-allowed opacity-80"
                       : "bg-primary text-primary-foreground hover:opacity-90 active:scale-95"
@@ -343,6 +368,7 @@ const DishFeed = ({
                   )}
                 </button>
                 <button
+                  type="button"
                   onClick={async () => {
                     const url = `${window.location.origin}/r/${restaurant.username}?dish=${dish.id}`;
                     try {
@@ -354,7 +380,7 @@ const DishFeed = ({
                       toast.error("No se pudo copiar el enlace");
                     }
                   }}
-                  className="active:scale-125 transition-transform"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center active:scale-125 transition-transform"
                   aria-label="Compartir platillo"
                 >
                   <Share2 className="w-6 h-6 text-foreground" />
@@ -362,11 +388,12 @@ const DishFeed = ({
               </div>
               {dish.showRating && (
                 <button
+                  type="button"
                   onClick={() => {
                     if (!isPreview) setReviewsForDish(dish);
                   }}
                   disabled={isPreview}
-                  className="flex items-center gap-1 hover:opacity-80 transition-opacity"
+                  className="flex min-h-[44px] items-center gap-1 px-2 hover:opacity-80 transition-opacity"
                   aria-label="Ver y dejar reseñas"
                 >
                   <Star className="w-4 h-4 text-accent fill-accent" />
@@ -394,7 +421,7 @@ const DishFeed = ({
               {/* Price + tags */}
               <div className="px-4 pb-3 flex items-center gap-2 flex-wrap">
                 <span className="text-base font-bold text-primary">
-                  {presentation === "social" ? `$${dish.price} MXN` : formatCurrency(dish.price)}
+                  {formatCurrency(dish.price)}
                 </span>
                 {dish.tags.map((tag) => (
                   <span
@@ -407,7 +434,8 @@ const DishFeed = ({
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
         </div>
       </div>
 
@@ -426,11 +454,12 @@ const DishFeed = ({
           }}
         >
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               setLightboxImage(null);
             }}
-            className="absolute top-4 right-4 text-white/90 hover:text-white p-2"
+            className="absolute top-4 right-4 flex min-h-[44px] min-w-[44px] items-center justify-center text-white/90 hover:text-white"
             aria-label="Cerrar imagen"
           >
             <X className="w-6 h-6" />

@@ -9,7 +9,7 @@ const CartFloatingButton = () => {
   return (
     <button
       onClick={() => setIsCartOpen(true)}
-      className="fixed bottom-6 right-6 z-[55] w-14 h-14 rounded-full bg-primary text-primary-foreground shadow-elevated flex items-center justify-center hover:opacity-90 transition-opacity active:scale-95"
+      className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[55] w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-primary text-primary-foreground shadow-elevated flex items-center justify-center hover:opacity-90 transition-opacity active:scale-95"
       aria-label="Abrir Mi pedido"
       title="Abrir Mi pedido"
     >

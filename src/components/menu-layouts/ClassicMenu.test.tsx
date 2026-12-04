@@ -66,11 +66,17 @@ describe("ClassicMenu", () => {
     expect(screen.getByText("$145.00 MXN")).toBeInTheDocument();
   });
 
-  it("does not render a fallback photo and shows a thumbnail only for a real image", () => {
+  it("does not render a fallback photo, loads initial thumbnail eagerly, and degrades cleanly on image error", () => {
     renderMenu();
 
     expect(screen.queryByRole("img", { name: "Arroz frito Yangzhou" })).not.toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Sopa Wonton" })).toHaveAttribute("src", "/wonton.jpg");
+    const img = screen.getByRole("img", { name: "Sopa Wonton" });
+    expect(img).toHaveAttribute("src", "/wonton.jpg");
+    expect(img).toHaveAttribute("loading", "eager");
+
+    fireEvent.error(img);
+    expect(screen.queryByRole("img", { name: "Sopa Wonton" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("menu-dish-dish-2")).toHaveClass("grid-cols-[minmax(0,1fr)_auto]");
   });
 
   it("uses the available width for text when a dish has no real photo", () => {

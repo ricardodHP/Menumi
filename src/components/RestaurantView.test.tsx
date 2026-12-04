@@ -275,4 +275,32 @@ describe("RestaurantView analytics boundary", () => {
       allowRestaurantSubmission: false,
     }));
   });
+
+  it("toggles Populares off on a second tap in Classic and Gallery layouts", () => {
+    renderView(false, { menuLayout: "classic" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Classic Populares" }));
+    expect(presentationMocks.classic).toHaveBeenLastCalledWith(expect.objectContaining({ activeCategory: "populares" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Classic Populares" }));
+    expect(presentationMocks.classic).toHaveBeenLastCalledWith(expect.objectContaining({ activeCategory: null }));
+  });
+
+  it("exposes accessible labels on Social view tabs and search clear control", () => {
+    renderView(false, { menuLayout: "social", dishes: [dish] });
+
+    const allTab = screen.getByRole("tab", { name: "Todos los platillos" });
+    const featuredTab = screen.getByRole("tab", { name: "Platillos destacados" });
+    expect(allTab).toHaveAttribute("aria-selected", "true");
+    expect(featuredTab).toHaveAttribute("aria-selected", "false");
+
+    fireEvent.click(featuredTab);
+    expect(featuredTab).toHaveAttribute("aria-selected", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Buscar" }));
+    const searchInput = screen.getByRole("textbox", { name: "Buscar en todos los platillos" });
+    fireEvent.change(searchInput, { target: { value: "guac" } });
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar búsqueda" }));
+    expect(searchInput).toHaveValue("");
+  });
 });

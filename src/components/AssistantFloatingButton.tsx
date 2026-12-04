@@ -42,20 +42,28 @@ const AssistantFloatingButton = ({ onClick, used = false }: Props) => {
   };
 
   return (
-    <div className="fixed bottom-[104px] right-6 z-[55] flex items-center gap-2">
+    <div className="fixed bottom-[76px] right-4 sm:bottom-[104px] sm:right-6 z-[55] flex items-center gap-2">
       {showTooltip && (
-        <div className="flex items-center gap-1.5 bg-background border border-border rounded-full px-3 py-1.5 shadow-elevated animate-fade-in">
+        <div className="flex items-center gap-1 bg-background border border-border rounded-full pl-3 pr-1 py-1 shadow-elevated animate-fade-in">
           <span className="text-sm text-foreground whitespace-nowrap">¿Te ayudo a elegir?</span>
-          <button onClick={handleDismiss} className="text-muted-foreground hover:text-foreground">
-            <X className="w-3.5 h-3.5" />
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="Ocultar sugerencia del asistente"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
       )}
       <button
+        type="button"
         onClick={onClick}
+        aria-label="Abrir asistente del chef"
+        title="Abrir asistente del chef"
         className="w-11 h-11 rounded-full bg-secondary text-secondary-foreground shadow-elevated flex items-center justify-center hover:opacity-90 transition-opacity active:scale-95 border border-border shrink-0"
       >
-        <Bot className="w-5 h-5" />
+        <Bot className="w-5 h-5" aria-hidden="true" />
       </button>
     </div>
   );

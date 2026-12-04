@@ -343,11 +343,26 @@ describe("DishFeed analytics boundary", () => {
     expect(screen.getByRole("img", { name: "Guacamole" })).toHaveAttribute("src", "/dish.jpg");
   });
 
-  it("preserves the existing Social fallback image by default", () => {
-    render(<DishFeed dishes={[dish]} startIndex={0} restaurant={restaurant} onClose={vi.fn()} />);
+  it("preserves the existing Social fallback image by default and formats prices consistently", () => {
+    render(
+      <DishFeed
+        dishes={[dish, { ...dish, id: "dish-2", name: "Tacos", image: "/tacos.jpg" }]}
+        startIndex={0}
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
 
     expect(document.querySelector('[data-menu-presentation="social"]')).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Guacamole" })).toHaveAttribute("src", "/dish.jpg");
+    const firstImg = screen.getByRole("img", { name: "Guacamole" });
+    const secondImg = screen.getByRole("img", { name: "Tacos" });
+    expect(firstImg).toHaveAttribute("src", "/dish.jpg");
+    expect(firstImg).toHaveAttribute("loading", "eager");
+    expect(secondImg).toHaveAttribute("loading", "lazy");
+    expect(screen.getAllByText("$100.00 MXN")).toHaveLength(2);
+
+    fireEvent.error(firstImg);
+    expect(screen.queryByRole("img", { name: "Guacamole" })).not.toBeInTheDocument();
   });
 
   it("keeps an unavailable dish visible but blocks adding it to Mi pedido", () => {

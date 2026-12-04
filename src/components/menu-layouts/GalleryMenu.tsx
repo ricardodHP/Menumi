@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Category, Dish } from "@/data/restaurant";
 import { formatCurrency } from "@/lib/currency";
+import CategoryPillsNav from "./CategoryPillsNav";
 import { getMenuSections } from "./menu-sections";
 
 interface GalleryMenuProps {
@@ -25,6 +26,8 @@ export default function GalleryMenu({
   onDishOpen,
 }: GalleryMenuProps) {
   const [scrollRequest, setScrollRequest] = useState(0);
+  const [failedImageIds, setFailedImageIds] = useState<Set<string>>(() => new Set());
+  const [failedCategoryImageIds, setFailedCategoryImageIds] = useState<Set<string>>(() => new Set());
   const sections = useMemo(() => getMenuSections({
     categories,
     dishes,
@@ -32,6 +35,24 @@ export default function GalleryMenu({
     activeCategory,
     showByRating,
   }), [categories, dishes, searchQuery, activeCategory, showByRating]);
+
+  const markImageFailed = (dishId: string) => {
+    setFailedImageIds((prev) => {
+      if (prev.has(dishId)) return prev;
+      const next = new Set(prev);
+      next.add(dishId);
+      return next;
+    });
+  };
+
+  const markCategoryImageFailed = (categoryId: string) => {
+    setFailedCategoryImageIds((prev) => {
+      if (prev.has(categoryId)) return prev;
+      const next = new Set(prev);
+      next.add(categoryId);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!activeCategory || searchQuery.trim()) return;
@@ -54,25 +75,16 @@ export default function GalleryMenu({
     setScrollRequest((request) => request + 1);
   };
 
+  let renderedDishImages = 0;
+
   return (
-    <div className="space-y-6 px-4 pb-28 pt-5 sm:px-6">
-      <nav aria-label="Categorías de la galería" className="flex gap-2 overflow-x-auto pb-1">
-        {categoryLinks.map((category) => (
-          <button
-            key={category.id}
-            type="button"
-            aria-pressed={activeCategory === category.id}
-            onClick={() => activateCategory(category.id)}
-            className={`shrink-0 rounded-full border px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-              activeCategory === category.id
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-card text-foreground hover:bg-muted"
-            }`}
-          >
-            {category.label}
-          </button>
-        ))}
-      </nav>
+    <div className="space-y-6 px-4 pb-40 pt-5 sm:px-6 sm:pb-28">
+      <CategoryPillsNav
+        ariaLabel="Categorías de la galería"
+        items={categoryLinks}
+        activeCategory={activeCategory}
+        onActivate={activateCategory}
+      />
 
       {sections.length === 0 ? (
         <p role="status" className="py-16 text-center text-sm text-muted-foreground">
@@ -90,11 +102,12 @@ export default function GalleryMenu({
               className="scroll-mt-24"
             >
               <div className="mb-4 flex items-center gap-3">
-                {section.category?.hasRealImage === true && (
+                {section.category?.hasRealImage === true && !failedCategoryImageIds.has(section.category.id) && (
                   <img
                     src={section.category.image}
                     alt={`Categoría ${section.category.name}`}
                     loading="lazy"
+                    onError={() => markCategoryImageFailed(section.category!.id)}
                     width={48}
                     height={48}
                     className="h-12 w-12 rounded-lg object-cover"
@@ -118,7 +131,9 @@ export default function GalleryMenu({
               ) : (
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   {section.dishes.map((dish) => {
-                    const hasImage = dish.hasRealImage === true;
+                    const hasImage = dish.hasRealImage === true && !failedImageIds.has(dish.id);
+                    const isEager = hasImage && renderedDishImages < 2;
+                    if (hasImage) renderedDishImages += 1;
                     return (
                       <button
                         key={dish.id}
@@ -133,19 +148,20 @@ export default function GalleryMenu({
                           <img
                             src={dish.image}
                             alt={dish.name}
-                            loading="lazy"
+                            loading={isEager ? "eager" : "lazy"}
+                            onError={() => markImageFailed(dish.id)}
                             width={720}
                             height={540}
                             className="aspect-[4/3] w-full object-cover"
                           />
                         ) : (
                           <span className="flex aspect-[4/3] items-center justify-center bg-secondary/50 px-6 text-center font-serif text-xl font-semibold text-secondary-foreground">
-                            {dish.name}
+                            <span className="line-clamp-2">{dish.name}</span>
                           </span>
                         )}
                         <span className="flex flex-col items-start gap-2 p-4">
                           <span className="min-w-0">
-                            {hasImage && <span className="block font-semibold text-foreground">{dish.name}</span>}
+                            {hasImage && <span className="block line-clamp-2 font-semibold text-foreground">{dish.name}</span>}
                             {dish.isAvailable === false && (
                               <span className="mt-1 block text-xs font-medium text-destructive">Agotado</span>
                             )}

@@ -154,7 +154,10 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
   };
 
   const handleCategoryClick = (categoryId: string) => {
-    setActiveCategory(restaurant.menuLayout === "social" && activeCategory === categoryId ? null : categoryId);
+    const shouldClear =
+      (restaurant.menuLayout === "social" && activeCategory === categoryId) ||
+      (categoryId === "populares" && activeCategory === "populares");
+    setActiveCategory(shouldClear ? null : categoryId);
     const isPersistentCategory = categories.some((category) => category.id === categoryId);
     if (!isPreview && isPersistentCategory && activeCategory !== categoryId) {
       trackEvent({
@@ -195,25 +198,27 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
         className="sticky z-20 bg-background"
         style={{ top: "var(--menu-sticky-offset, 0px)" }}
       >
-        <div className="border-b border-border px-4 py-2.5 flex items-center justify-between">
+        <div className="border-b border-border px-4 py-1 flex items-center justify-between">
           <h2 className="text-base font-bold text-foreground">
             {tpl.emoji} {restaurant.username}
           </h2>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1">
             <button
+              type="button"
               onClick={() => {
                 setSearchOpen(!searchOpen);
                 setSearchQuery("");
               }}
-              className="text-foreground"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center text-foreground"
               aria-label="Buscar"
             >
               <Search className="w-5 h-5" />
             </button>
             {!isPreview && (
               <button
+                type="button"
                 onClick={() => setRestaurantReviewsOpen(true)}
-                className="flex items-center gap-1 text-accent hover:opacity-80 transition-opacity"
+                className="flex min-h-[44px] items-center gap-1 px-2 text-accent hover:opacity-80 transition-opacity"
                 aria-label="Ver reseñas del restaurante"
               >
                 {restaurant.showRating && avgRating ? (
@@ -233,7 +238,7 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
         </div>
 
         {searchOpen && (
-          <div className="border-b border-border px-4 py-2 flex items-center gap-2">
+          <div className="border-b border-border px-4 py-1 flex items-center gap-2">
             <Search className="w-4 h-4 text-muted-foreground shrink-0" />
             <input
               autoFocus
@@ -241,10 +246,16 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar en todos los platillos..."
-              className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
+              aria-label="Buscar en todos los platillos"
+              className="flex-1 min-h-[44px] bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
             />
             {searchQuery && (
-              <button onClick={() => setSearchQuery("")} className="text-muted-foreground">
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpiar búsqueda"
+                className="flex min-h-[44px] min-w-[44px] items-center justify-center text-muted-foreground hover:text-foreground"
+              >
                 <X className="w-4 h-4" />
               </button>
             )}
@@ -266,26 +277,34 @@ const RestaurantView = ({ restaurant, categories, dishes, isPreview = false }: R
           />
 
           {/* Tab bar */}
-          <div className="flex border-b border-border">
+          <div role="tablist" aria-label="Vista del menú" className="flex border-b border-border">
             <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "grid"}
+              aria-label="Todos los platillos"
               onClick={() => setViewMode("grid")}
-              className={`flex-1 py-2.5 flex justify-center border-b-2 transition-colors ${
+              className={`flex-1 min-h-[44px] py-2.5 flex items-center justify-center border-b-2 transition-colors ${
                 viewMode === "grid"
                   ? "border-foreground text-foreground"
                   : "border-transparent text-muted-foreground"
               }`}
             >
-              <Grid3X3 className="w-5 h-5" />
+              <Grid3X3 className="w-5 h-5" aria-hidden="true" />
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === "ranked"}
+              aria-label="Platillos destacados"
               onClick={() => setViewMode("ranked")}
-              className={`flex-1 py-2.5 flex justify-center border-b-2 transition-colors ${
+              className={`flex-1 min-h-[44px] py-2.5 flex items-center justify-center border-b-2 transition-colors ${
                 viewMode === "ranked"
                   ? "border-foreground text-foreground"
                   : "border-transparent text-muted-foreground"
               }`}
             >
-              <Star className="w-5 h-5" />
+              <Star className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
 
