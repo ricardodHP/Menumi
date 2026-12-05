@@ -69,6 +69,7 @@ const emptyMenu = {
   categories: [] as Category[],
   dishes: [] as Dish[],
   reload: vi.fn(),
+  refreshReviews: vi.fn(),
 };
 
 describe("RestaurantPublic preview boundary", () => {
@@ -228,9 +229,9 @@ describe("RestaurantPublic preview boundary", () => {
     expect(trackMenuViewOnceMock).not.toHaveBeenCalled();
   });
 
-  it("triggers background reload on review submission without re-firing menu_view", () => {
-    const reload = vi.fn();
-    useRestaurantDataMock.mockReturnValue({ ...emptyMenu, reload });
+  it("triggers focused review refresh on review submission without re-firing menu_view", () => {
+    const refreshReviews = vi.fn();
+    useRestaurantDataMock.mockReturnValue({ ...emptyMenu, refreshReviews });
 
     const { rerender } = render(
       <MemoryRouter initialEntries={["/r/dragon-dorado"]}>
@@ -243,13 +244,13 @@ describe("RestaurantPublic preview boundary", () => {
     expect(trackMenuViewOnceMock).toHaveBeenCalledTimes(1);
 
     screen.getByRole("button", { name: "Simular reseña" }).click();
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(refreshReviews).toHaveBeenCalledTimes(1);
 
-    // Simulate background reload returning a fresh restaurant object for the same ID
+    // Simulate background refresh returning a fresh restaurant/dishes snapshot for the same ID
     useRestaurantDataMock.mockReturnValue({
       ...emptyMenu,
       restaurant: { ...restaurant, posts: 2 },
-      reload,
+      refreshReviews,
     });
     rerender(
       <MemoryRouter initialEntries={["/r/dragon-dorado"]}>

@@ -12,12 +12,16 @@ import { formatCurrency } from "@/lib/currency";
 interface DishFeedProps {
   dishes: Dish[];
   startIndex: number;
+  /** Stable dish ID opened by the user; falls back to dishes[startIndex]?.id when omitted. */
+  initialDishId?: string;
   restaurant: RestaurantInfo;
   /** What to show in the top header (defaults to restaurant slug). */
   headerTitle?: string;
   onClose: () => void;
   onReviewSubmitted?: () => void;
   isPreview?: boolean;
+  /** True when an external overlay (e.g. AssistantModal) covers the feed. */
+  isOverlayOpen?: boolean;
   presentation?: MenuLayout;
 }
 
@@ -26,16 +30,18 @@ let nextDishFeedHistoryToken = 0;
 const DishFeed = ({
   dishes,
   startIndex,
+  initialDishId,
   restaurant,
   headerTitle,
   onClose,
   onReviewSubmitted,
   isPreview = false,
+  isOverlayOpen = false,
   presentation = "social",
 }: DishFeedProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const { addItem, items } = useCart();
+  const { addItem, items, isCartOpen } = useCart();
   const { toggleLike, isLiked } = useLikes();
   const [heartAnimation, setHeartAnimation] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
@@ -44,6 +50,14 @@ const DishFeed = ({
   const trackedImpressionsRef = useRef<Set<string>>(new Set());
   const [reviewsForDish, setReviewsForDish] = useState<Dish | null>(null);
   const [failedImageIds, setFailedImageIds] = useState<Set<string>>(() => new Set());
+
+  const initialDishIdRef = useRef<string | null>(initialDishId ?? dishes[startIndex]?.id ?? null);
+  const lastReviewedDishIdRef = useRef<string | null>(null);
+  if (initialDishId !== undefined && initialDishId !== initialDishIdRef.current) {
+    initialDishIdRef.current = initialDishId;
+    lastReviewedDishIdRef.current = null;
+  }
+  const activeDishId = initialDishIdRef.current;
 
   const markImageFailed = useCallback((dishId: string) => {
     setFailedImageIds((prev) => {
@@ -63,7 +77,9 @@ const DishFeed = ({
   const heartAnimationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const dishIdsKey = useMemo(() => dishes.map((item) => item.id).join(","), [dishes]);
-  const isExposurePaused = Boolean(lightboxImage || reviewsForDish);
+  const isExposurePaused = Boolean(
+    lightboxImage || reviewsForDish || isCartOpen || isOverlayOpen,
+  );
 
   useEffect(() => {
     const singleTapTimers = singleTapTimerRef.current;
@@ -110,12 +126,26 @@ const DishFeed = ({
     }
   }, [isLiked, isPreview, toggleLike]);
 
+  const reviewsForDishIdRef = useRef<string | null>(null);
+  reviewsForDishIdRef.current = reviewsForDish?.id ?? null;
+
   useLayoutEffect(() => {
-    const targetCard = listRef.current?.children[startIndex] as HTMLElement | undefined;
+    const container = listRef.current;
+    if (!container) return;
+    const pendingReviewedDishId = lastReviewedDishIdRef.current;
+    const anchorDishId = pendingReviewedDishId ?? reviewsForDishIdRef.current ?? activeDishId;
+    const targetCard = anchorDishId
+      ? (Array.from(container.children).find(
+          (child) => (child as HTMLElement).dataset.dishCard === anchorDishId,
+        ) as HTMLElement | undefined)
+      : (container.children[startIndex] as HTMLElement | undefined);
     if (targetCard) {
       targetCard.scrollIntoView({ behavior: "instant" as ScrollBehavior, block: "start" });
     }
-  }, [startIndex]);
+    if (pendingReviewedDishId) {
+      lastReviewedDishIdRef.current = null;
+    }
+  }, [activeDishId, dishIdsKey, startIndex]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -144,20 +174,21 @@ const DishFeed = ({
     };
   }, []);
 
-  // Track the dish explicitly opened in the feed; card rendering alone is not a view.
+  // Track the dish explicitly opened in the feed by stable dish ID;
+  // card rendering and catalog reorders do not emit extra dish views.
   useEffect(() => {
-    const dish = dishes[startIndex];
-    if (!isPreview && dish && !trackedRef.current.has(dish.id)) {
-      trackedRef.current.add(dish.id);
-      trackEvent({
-        restaurantId: restaurant.id,
-        eventType: "dish_view",
-        dishId: dish.id,
-        categoryId: dish.category || undefined,
-        isPreview,
-      });
-    }
-  }, [startIndex, dishes, restaurant.id, isPreview]);
+    if (isPreview || !activeDishId || trackedRef.current.has(activeDishId)) return;
+    const dish = dishesRef.current.find((item) => item.id === activeDishId);
+    if (!dish) return;
+    trackedRef.current.add(dish.id);
+    trackEvent({
+      restaurantId: restaurant.id,
+      eventType: "dish_view",
+      dishId: dish.id,
+      categoryId: dish.category || undefined,
+      isPreview,
+    });
+  }, [activeDishId, restaurant.id, isPreview]);
 
   useEffect(() => {
     if (presentation !== "social" || isPreview || isExposurePaused) return;
@@ -267,6 +298,7 @@ const DishFeed = ({
           const imageFailed = failedImageIds.has(dish.id);
           const hasDisplayablePhoto =
             !imageFailed && (presentation === "social" || dish.hasRealImage === true);
+          const isInitialDish = activeDishId ? dish.id === activeDishId : index === startIndex;
           return (
           <div
             key={dish.id}
@@ -287,7 +319,7 @@ const DishFeed = ({
                   <img
                     src={dish.image}
                     alt={dish.name}
-                    loading={index === startIndex ? "eager" : "lazy"}
+                    loading={isInitialDish ? "eager" : "lazy"}
                     onError={() => markImageFailed(dish.id)}
                     width={512}
                     height={512}
@@ -480,7 +512,10 @@ const DishFeed = ({
           title={`Reseñas de ${reviewsForDish.name}`}
           restaurantId={restaurant.id}
           dishId={reviewsForDish.id}
-          onSubmitted={onReviewSubmitted}
+          onSubmitted={() => {
+            lastReviewedDishIdRef.current = reviewsForDish.id;
+            onReviewSubmitted?.();
+          }}
         />
       )}
     </div>

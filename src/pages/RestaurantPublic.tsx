@@ -16,7 +16,7 @@ export default function RestaurantPublic() {
   const [searchParams] = useSearchParams();
   const preview = searchParams.get("preview") === "1";
   const { user, isAdmin, isOwner } = useAuth();
-  const { loading, notFound, restaurant, categories, dishes, reload } = useRestaurantData(slug, { preview });
+  const { loading, notFound, restaurant, categories, dishes, refreshReviews } = useRestaurantData(slug, { preview });
   const { session, leave } = useTableSession();
   const [ordersOpen, setOrdersOpen] = useState(false);
   const bannerStackRef = useRef<HTMLDivElement>(null);
@@ -136,7 +136,7 @@ export default function RestaurantPublic() {
         categories={categories}
         dishes={dishes}
         isPreview={preview}
-        onReviewSubmitted={reload}
+        onReviewSubmitted={refreshReviews}
       />
       {showBanner && (
         <TableOrdersDrawer

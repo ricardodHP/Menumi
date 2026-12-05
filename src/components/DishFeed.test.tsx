@@ -7,6 +7,7 @@ const trackEventMock = vi.hoisted(() => vi.fn());
 const trackDishImpressionOnceMock = vi.hoisted(() => vi.fn());
 const addItemMock = vi.hoisted(() => vi.fn());
 const toggleLikeMock = vi.hoisted(() => vi.fn());
+const cartStateMock = vi.hoisted(() => ({ isCartOpen: false }));
 
 class MockIntersectionObserver implements IntersectionObserver {
   readonly targets: Element[] = [];
@@ -66,7 +67,7 @@ vi.mock("@/lib/analytics", () => ({
 }));
 
 vi.mock("@/contexts/CartContext", () => ({
-  useCart: () => ({ items: [], addItem: addItemMock }),
+  useCart: () => ({ items: [], addItem: addItemMock, isCartOpen: cartStateMock.isCartOpen }),
 }));
 
 vi.mock("@/contexts/LikesContext", () => ({
@@ -74,10 +75,19 @@ vi.mock("@/contexts/LikesContext", () => ({
 }));
 
 vi.mock("@/components/ReviewsModal", () => ({
-  default: ({ open, onClose }: { open: boolean; onClose: () => void }) => (
+  default: ({
+    open,
+    onClose,
+    onSubmitted,
+  }: {
+    open: boolean;
+    onClose: () => void;
+    onSubmitted?: () => void;
+  }) => (
     open ? (
       <div role="dialog">
         Reviews
+        <button type="button" onClick={onSubmitted}>Enviar reseña</button>
         <button type="button" onClick={onClose}>Cerrar reseñas</button>
       </div>
     ) : null
@@ -121,6 +131,7 @@ describe("DishFeed analytics boundary", () => {
     trackDishImpressionOnceMock.mockReset();
     addItemMock.mockReset();
     toggleLikeMock.mockReset();
+    cartStateMock.isCartOpen = false;
     HTMLElement.prototype.scrollIntoView = vi.fn();
     intersectionObservers.length = 0;
     vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
@@ -571,5 +582,230 @@ describe("DishFeed analytics boundary", () => {
     act(() => {
       vi.advanceTimersByTime(1000);
     });
+  });
+
+  it("keeps the selected dish identity across rating reorders without firing a spurious dish_view (A03.1)", () => {
+    const secondDish: Dish = { ...dish, id: "dish-2", name: "Tacos al pastor", rating: 4.0 };
+    const scrollIntoViewSpy = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewSpy;
+
+    const { rerender, unmount } = render(
+      <DishFeed
+        dishes={[dish, secondDish]}
+        startIndex={1}
+        initialDishId="dish-2"
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(trackEventMock).toHaveBeenCalledTimes(1);
+    expect(trackEventMock).toHaveBeenCalledWith({
+      restaurantId: "restaurant-1",
+      eventType: "dish_view",
+      dishId: "dish-2",
+      categoryId: "category-1",
+      isPreview: false,
+    });
+
+    scrollIntoViewSpy.mockClear();
+
+    // Catalog reorders after a review boosts dish-2 above dish-1
+    const boostedSecondDish: Dish = { ...secondDish, rating: 5.0, reviewsCount: 1 };
+    rerender(
+      <DishFeed
+        dishes={[boostedSecondDish, dish]}
+        startIndex={0}
+        initialDishId="dish-2"
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+
+    // No spurious dish_view emitted for dish-1 or dish-2
+    expect(trackEventMock).toHaveBeenCalledTimes(1);
+    const secondCard = document.querySelector<HTMLElement>('[data-dish-card="dish-2"]');
+    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
+    expect(scrollIntoViewSpy.mock.instances[0]).toBe(secondCard);
+
+    // Explicitly closing and reopening the same dish records a new intentional dish_view
+    unmount();
+    render(
+      <DishFeed
+        dishes={[boostedSecondDish, dish]}
+        startIndex={0}
+        initialDishId="dish-2"
+        restaurant={restaurant}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(trackEventMock).toHaveBeenCalledTimes(2);
+    expect(trackEventMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ eventType: "dish_view", dishId: "dish-2" }),
+    );
+  });
+
+  it("cancels exposure timers when CartModal or AssistantModal covers the feed and requires a fresh 3s window after all overlays close (A01)", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <DishFeed
+        dishes={[dish, { ...dish, id: "dish-2", name: "Tacos" }]}
+        startIndex={0}
+        initialDishId="dish-1"
+        restaurant={restaurant}
+        isOverlayOpen={false}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const target = document.querySelector<HTMLElement>('[data-dish-exposure="dish-2"]')!;
+    intersectionObservers[0].trigger(target, 0.7);
+    vi.advanceTimersByTime(2000);
+
+    // Open CartModal -> cancels active timer and disconnects observer
+    cartStateMock.isCartOpen = true;
+    rerender(
+      <DishFeed
+        dishes={[dish, { ...dish, id: "dish-2", name: "Tacos" }]}
+        startIndex={0}
+        initialDishId="dish-1"
+        restaurant={restaurant}
+        isOverlayOpen={false}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(intersectionObservers[0].disconnected).toBe(true);
+    vi.advanceTimersByTime(5000);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+
+    // Open AssistantModal too while CartModal is open, then close CartModal only
+    rerender(
+      <DishFeed
+        dishes={[dish, { ...dish, id: "dish-2", name: "Tacos" }]}
+        startIndex={0}
+        initialDishId="dish-1"
+        restaurant={restaurant}
+        isOverlayOpen
+        onClose={vi.fn()}
+      />,
+    );
+    cartStateMock.isCartOpen = false;
+    rerender(
+      <DishFeed
+        dishes={[dish, { ...dish, id: "dish-2", name: "Tacos" }]}
+        startIndex={0}
+        initialDishId="dish-1"
+        restaurant={restaurant}
+        isOverlayOpen
+        onClose={vi.fn()}
+      />,
+    );
+
+    // AssistantModal is still open -> observer must remain paused
+    expect(intersectionObservers).toHaveLength(1);
+    vi.advanceTimersByTime(5000);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+
+    // Close AssistantModal -> observer resumes and demands a full fresh 3000ms window
+    rerender(
+      <DishFeed
+        dishes={[dish, { ...dish, id: "dish-2", name: "Tacos" }]}
+        startIndex={0}
+        initialDishId="dish-1"
+        restaurant={restaurant}
+        isOverlayOpen={false}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(intersectionObservers).toHaveLength(2);
+    intersectionObservers[1].trigger(target, 0.7);
+    vi.advanceTimersByTime(2999);
+    expect(trackDishImpressionOnceMock).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    expect(trackDishImpressionOnceMock).toHaveBeenCalledTimes(1);
+    expect(trackDishImpressionOnceMock).toHaveBeenCalledWith({
+      restaurantId: "restaurant-1",
+      dishId: "dish-2",
+      categoryId: "category-1",
+      isPreview: false,
+    });
+  });
+
+  it("never mounts exposure tracking in preview or non-Social layouts when overlays toggle (A01)", () => {
+    const { rerender } = render(
+      <DishFeed
+        dishes={[dish]}
+        startIndex={0}
+        initialDishId="dish-1"
+        restaurant={restaurant}
+        presentation="classic"
+        isOverlayOpen
+        onClose={vi.fn()}
+      />,
+    );
+    rerender(
+      <DishFeed
+        dishes={[dish]}
+        startIndex={0}
+        initialDishId="dish-1"
+        restaurant={restaurant}
+        presentation="classic"
+        isOverlayOpen={false}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(intersectionObservers).toHaveLength(0);
+  });
+
+  it("keeps scroll anchored to the reviewed dish when ReviewsModal closes before an async reorder arrives (A03.1 UX)", () => {
+    const dish2: Dish = { ...dish, id: "dish-2", name: "Tacos", rating: 4.3 };
+    const dish3: Dish = { ...dish, id: "dish-3", name: "Sopa Wonton", rating: 4.1 };
+    const onReviewSubmitted = vi.fn();
+    const scrollIntoViewSpy = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewSpy;
+
+    const { rerender } = render(
+      <DishFeed
+        dishes={[dish, dish2, dish3]}
+        startIndex={0}
+        initialDishId="dish-1"
+        restaurant={restaurant}
+        onReviewSubmitted={onReviewSubmitted}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(trackEventMock).toHaveBeenCalledTimes(1);
+    expect(trackEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({ eventType: "dish_view", dishId: "dish-1" }),
+    );
+
+    // User scrolls to dish-3, opens its reviews, submits, and closes the modal before refresh finishes
+    const reviewButtons = screen.getAllByRole("button", { name: "Ver comentarios" });
+    fireEvent.click(reviewButtons[2]);
+    fireEvent.click(screen.getByRole("button", { name: "Enviar reseña" }));
+    expect(onReviewSubmitted).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar reseñas" }));
+
+    scrollIntoViewSpy.mockClear();
+
+    // Async refresh resolves later and reorders dish-3 to index 0
+    const boostedDish3: Dish = { ...dish3, rating: 5.0, reviewsCount: 1 };
+    rerender(
+      <DishFeed
+        dishes={[boostedDish3, dish, dish2]}
+        startIndex={1}
+        initialDishId="dish-1"
+        restaurant={restaurant}
+        onReviewSubmitted={onReviewSubmitted}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const thirdCard = document.querySelector<HTMLElement>('[data-dish-card="dish-3"]');
+    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
+    expect(scrollIntoViewSpy.mock.instances[0]).toBe(thirdCard);
+    expect(trackEventMock).toHaveBeenCalledTimes(1);
   });
 });

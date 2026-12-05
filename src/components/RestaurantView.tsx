@@ -39,8 +39,7 @@ const RestaurantView = ({
     restaurant.menuLayout === "social" ? "populares" : null
   ));
   const [feedOpen, setFeedOpen] = useState(false);
-  const [feedStartIndex, setFeedStartIndex] = useState(0);
-  const [selectedDish, setSelectedDish] = useState<Dish | null>(null);
+  const [selectedDishId, setSelectedDishId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"grid" | "ranked">("grid");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -128,15 +127,13 @@ const RestaurantView = ({
     const dish = dishes.find((item) => item.id === dishId);
     if (dish) {
       if (restaurant.menuLayout === "social") {
-        const index = filteredDishes.findIndex((item) => item.id === dishId);
-        if (index >= 0) {
-          setSelectedDish(null);
-          setFeedStartIndex(index);
+        const existsInFeed = filteredDishes.some((item) => item.id === dishId);
+        if (existsInFeed) {
+          setSelectedDishId(dish.id);
           setFeedOpen(true);
         }
       } else {
-        setSelectedDish(dish);
-        setFeedStartIndex(0);
+        setSelectedDishId(dish.id);
         setFeedOpen(true);
       }
     }
@@ -147,16 +144,41 @@ const RestaurantView = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dishes, restaurant.menuLayout]);
 
+  const activeSelectedDish = useMemo(() => {
+    if (!selectedDishId) return null;
+    const source = restaurant.menuLayout === "social" ? filteredDishes : dishes;
+    return source.find((item) => item.id === selectedDishId) ?? null;
+  }, [dishes, filteredDishes, restaurant.menuLayout, selectedDishId]);
+
+  const resolvedFeedStartIndex = useMemo(() => {
+    if (restaurant.menuLayout !== "social" || !selectedDishId) return 0;
+    const index = filteredDishes.findIndex((item) => item.id === selectedDishId);
+    return index >= 0 ? index : 0;
+  }, [filteredDishes, restaurant.menuLayout, selectedDishId]);
+
+  // Safely close the feed if the selected dish is no longer publicly available.
+  useEffect(() => {
+    if (feedOpen && selectedDishId && !activeSelectedDish) {
+      setFeedOpen(false);
+      setSelectedDishId(null);
+    }
+  }, [activeSelectedDish, feedOpen, selectedDishId]);
+
   const handleDishClick = (index: number) => {
-    setSelectedDish(null);
-    setFeedStartIndex(index);
+    const dish = filteredDishes[index];
+    if (!dish) return;
+    setSelectedDishId(dish.id);
     setFeedOpen(true);
   };
 
   const handleLayoutDishOpen = (dish: Dish) => {
-    setSelectedDish(dish);
-    setFeedStartIndex(0);
+    setSelectedDishId(dish.id);
     setFeedOpen(true);
+  };
+
+  const handleCloseFeed = () => {
+    setFeedOpen(false);
+    setSelectedDishId(null);
   };
 
   const handleCategoryClick = (categoryId: string) => {
@@ -191,11 +213,6 @@ const RestaurantView = ({
     if (!activeCategory || activeCategory === "populares") return null;
     return categories.find((category) => category.id === activeCategory)?.name ?? null;
   }, [activeCategory, categories, searchQuery]);
-
-  const activeSelectedDish = useMemo(
-    () => (selectedDish ? dishes.find((item) => item.id === selectedDish.id) ?? selectedDish : null),
-    [dishes, selectedDish],
-  );
 
   return (
     <div className="min-h-screen bg-background" style={rootStyle} data-menu-theme={menuTheme}>
@@ -345,8 +362,11 @@ const RestaurantView = ({
               dishes={featuredDishes}
               onDishClick={(index) => {
                 const dish = featuredDishes[index];
-                const feedIndex = filteredDishes.findIndex((item) => item.id === dish?.id);
-                if (feedIndex >= 0) handleDishClick(feedIndex);
+                if (!dish) return;
+                if (filteredDishes.some((item) => item.id === dish.id)) {
+                  setSelectedDishId(dish.id);
+                  setFeedOpen(true);
+                }
               }}
               resetKey={`${activeCategory ?? "none"}|${searchQuery}|${viewMode}`}
               emptyMessage={
@@ -379,15 +399,17 @@ const RestaurantView = ({
         />
       )}
 
-      {feedOpen && (
+      {feedOpen && activeSelectedDish && (
         <DishFeed
-          dishes={restaurant.menuLayout === "social" ? filteredDishes : activeSelectedDish ? [activeSelectedDish] : []}
-          startIndex={feedStartIndex}
+          dishes={restaurant.menuLayout === "social" ? filteredDishes : [activeSelectedDish]}
+          startIndex={resolvedFeedStartIndex}
+          initialDishId={activeSelectedDish.id}
           restaurant={restaurant}
-          headerTitle={restaurant.menuLayout === "social" ? activeCategoryName ?? restaurant.username : activeSelectedDish?.name ?? restaurant.username}
-          onClose={() => setFeedOpen(false)}
+          headerTitle={restaurant.menuLayout === "social" ? activeCategoryName ?? restaurant.username : activeSelectedDish.name}
+          onClose={handleCloseFeed}
           onReviewSubmitted={onReviewSubmitted}
           isPreview={isPreview}
+          isOverlayOpen={assistantOpen || restaurantReviewsOpen}
           presentation={restaurant.menuLayout}
         />
       )}

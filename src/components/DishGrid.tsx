@@ -93,8 +93,8 @@ const DishGrid = ({
                 <span className="rounded-full bg-background/95 px-2.5 py-1 text-xs font-semibold text-foreground">Agotado</span>
               </div>
             )}
-            <div className="absolute inset-0 bg-foreground/0 group-hover:bg-foreground/30 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-              <div className="flex items-center gap-3 text-primary-foreground text-sm font-semibold">
+            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+              <div className="flex items-center gap-3 text-white text-sm font-semibold drop-shadow-sm">
                 <span>❤️ {dish.likes}</span>
               </div>
             </div>

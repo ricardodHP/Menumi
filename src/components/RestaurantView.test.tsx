@@ -46,15 +46,32 @@ vi.mock("@/components/CategoryStories", () => ({
   },
 }));
 vi.mock("@/components/DishGrid", () => ({
-  default: (props: { dishes: Dish[]; emptyMessage?: string }) => {
+  default: (props: { dishes: Dish[]; emptyMessage?: string; onDishClick: (index: number) => void }) => {
     presentationMocks.grid(props);
-    return props.dishes.length === 0 ? <div role="status">{props.emptyMessage}</div> : null;
+    if (props.dishes.length === 0) {
+      return <div role="status">{props.emptyMessage}</div>;
+    }
+    return (
+      <div>
+        {props.dishes.map((item, index) => (
+          <button key={item.id} type="button" onClick={() => props.onDishClick(index)}>
+            Abrir {item.name}
+          </button>
+        ))}
+      </div>
+    );
   },
 }));
 vi.mock("@/components/DishFeed", () => ({
-  default: (props: { dishes: Dish[]; startIndex: number; presentation?: string }) => {
+  default: (props: {
+    dishes: Dish[];
+    startIndex: number;
+    initialDishId?: string;
+    isOverlayOpen?: boolean;
+    presentation?: string;
+  }) => {
     presentationMocks.feed(props);
-    return null;
+    return <div data-testid="dish-feed-open">{props.initialDishId}</div>;
   },
 }));
 vi.mock("@/components/menu-layouts/ClassicMenu", () => ({
@@ -81,8 +98,19 @@ vi.mock("@/components/menu-layouts/GalleryMenu", () => ({
 }));
 vi.mock("@/components/CartFloatingButton", () => ({ default: () => null }));
 vi.mock("@/components/CartModal", () => ({ default: () => null }));
-vi.mock("@/components/AssistantFloatingButton", () => ({ default: () => null }));
-vi.mock("@/components/AssistantModal", () => ({ default: () => null }));
+vi.mock("@/components/AssistantFloatingButton", () => ({
+  default: ({ onClick }: { onClick: () => void }) => (
+    <button type="button" onClick={onClick}>Abrir asistente mock</button>
+  ),
+}));
+vi.mock("@/components/AssistantModal", () => ({
+  default: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+    open ? (
+      <div data-testid="assistant-modal-open">
+        <button type="button" onClick={onClose}>Cerrar asistente mock</button>
+      </div>
+    ) : null,
+}));
 vi.mock("@/components/ReviewsModal", () => ({
   default: (props: { open: boolean; allowRestaurantSubmission?: boolean }) => {
     reviewsModalMock.onRender(props);
@@ -334,5 +362,77 @@ describe("RestaurantView analytics boundary", () => {
     fireEvent.click(screen.getByRole("button", { name: "Limpiar búsqueda" }));
     fireEvent.click(screen.getByRole("tab", { name: "Platillos destacados" }));
     expect(screen.getByRole("status")).toHaveTextContent("No hay platillos destacados en esta selección");
+  });
+
+  it("preserves the selected dish identity in Social when rating order changes after a refresh and closes safely if the dish disappears (A03.1)", () => {
+    const dishA: Dish = { ...dish, id: "dish-a", name: "Pollo Kung Pao", rating: 4.8 };
+    const dishB: Dish = { ...dish, id: "dish-b", name: "Dumplings", rating: 4.2, isFeatured: true };
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/r/dragon-dorado"]}>
+        <RestaurantView
+          restaurant={{ ...restaurant, showByRating: true }}
+          categories={categories}
+          dishes={[dishA, dishB]}
+        />
+      </MemoryRouter>,
+    );
+
+    // Open Dumplings from Featured tab
+    fireEvent.click(screen.getByRole("tab", { name: "Platillos destacados" }));
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Dumplings" }));
+
+    expect(screen.getByTestId("dish-feed-open")).toHaveTextContent("dish-b");
+    expect(presentationMocks.feed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialDishId: "dish-b", startIndex: 1 }),
+    );
+
+    // After a review, Dumplings rises above Pollo Kung Pao in rating order
+    rerender(
+      <MemoryRouter initialEntries={["/r/dragon-dorado"]}>
+        <RestaurantView
+          restaurant={{ ...restaurant, showByRating: true }}
+          categories={categories}
+          dishes={[dishA, { ...dishB, rating: 5.0 }]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("dish-feed-open")).toHaveTextContent("dish-b");
+    expect(presentationMocks.feed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialDishId: "dish-b", startIndex: 0 }),
+    );
+
+    // If Dumplings is no longer publicly available, the feed closes safely instead of jumping to dish-a
+    rerender(
+      <MemoryRouter initialEntries={["/r/dragon-dorado"]}>
+        <RestaurantView
+          restaurant={{ ...restaurant, showByRating: true }}
+          categories={categories}
+          dishes={[dishA]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId("dish-feed-open")).not.toBeInTheDocument();
+  });
+
+  it("forwards AssistantModal open state as isOverlayOpen to DishFeed (A01)", () => {
+    renderView(false, { menuLayout: "social", dishes: [dish] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Guacamole" }));
+    expect(presentationMocks.feed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isOverlayOpen: false }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir asistente mock" }));
+    expect(presentationMocks.feed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isOverlayOpen: true }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar asistente mock" }));
+    expect(presentationMocks.feed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isOverlayOpen: false }),
+    );
   });
 });
